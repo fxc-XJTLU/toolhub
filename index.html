@@ -281,25 +281,25 @@
       <div class="hero">
         <div class="hero-tag"><span></span>VISION TOOL · 02</div>
         <h1 id="ocr-title">OCR 文字识别<span class="hero-dot">.</span></h1>
-        <p>支持单张图片与整个文件夹批量识别。可框选图片区域，识别结果支持逐行校对、复制，并导出为 TXT 或 Word。</p>
+        <p>支持图片与 PDF，可单张、文件夹批量或 PDF 逐页识别。可框选识别区域，手写内容可切换增强模式；结果支持逐行校对、复制，并导出为 TXT 或 Word。</p>
       </div>
 
       <div class="panel" id="ocr-upload-panel">
         <div class="panel-head">
           <div>
-            <h2>图片上传</h2>
-            <p class="panel-hint">支持 JPG / PNG / WEBP / BMP / GIF，可一次选择多张或整个文件夹</p>
+            <h2>文件上传</h2>
+            <p class="panel-hint">支持 JPG / PNG / WEBP / BMP / GIF 与 PDF，可一次选择多个文件或整个文件夹</p>
           </div>
           <span class="panel-index">01</span>
         </div>
 
         <div class="ocr-notice hidden" id="ocr-file-notice">
-          <strong>需要通过本地服务打开</strong>
-          <span>OCR 引擎无法在 file:// 协议下加载。请关闭当前页面，双击项目根目录的 <b>启动工具仓.bat</b>，浏览器会自动打开可用地址（http://127.0.0.1:8765）。</span>
+          <strong>需要通过本地程序打开</strong>
+          <span>OCR 引擎与模型需要由本地程序加载，请关闭当前页面，双击桌面 <b>「工具仓」</b> 快捷方式（或项目根目录的 <b>ToolHub.exe</b>）后再使用。</span>
         </div>
 
-        <div class="dropzone ocr-drop" id="ocr-dropzone" tabindex="0" role="button" aria-label="选择或拖拽图片">
-          <input type="file" id="ocr-file-input" accept=".jpg,.jpeg,.png,.webp,.bmp,.gif,image/*" multiple hidden>
+        <div class="dropzone ocr-drop" id="ocr-dropzone" tabindex="0" role="button" aria-label="选择或拖拽图片与 PDF">
+          <input type="file" id="ocr-file-input" accept=".jpg,.jpeg,.png,.webp,.bmp,.gif,.pdf,image/*,application/pdf" multiple hidden>
           <input type="file" id="ocr-folder-input" webkitdirectory directory multiple hidden>
           <div class="dz-icon" aria-hidden="true">
             <svg viewBox="0 0 48 48" fill="none">
@@ -308,10 +308,10 @@
               <path d="m9 35 9.5-9.5 6 6 5.5-5.5L41 37" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
             </svg>
           </div>
-          <div class="dz-title">拖拽图片或文件夹到此处，或 <span>点击选择图片</span></div>
-          <div class="dz-sub">图片仅在本地浏览器中识别，不会上传服务器</div>
+          <div class="dz-title">拖拽图片、PDF 或文件夹到此处，或 <span>点击选择文件</span></div>
+          <div class="dz-sub">文件仅在本机识别，不会上传服务器或云端</div>
           <div class="ocr-pick-row">
-            <button class="btn btn-ghost" id="ocr-pick-files" type="button">选择图片</button>
+            <button class="btn btn-ghost" id="ocr-pick-files" type="button">选择图片 / PDF</button>
             <button class="btn btn-ghost" id="ocr-pick-folder" type="button">选择文件夹</button>
           </div>
         </div>
@@ -319,7 +319,7 @@
         <div class="ocr-filebar hidden" id="ocr-filebar">
           <span id="ocr-file-count">已选择 0 张图片</span>
           <div class="ocr-filebar-actions">
-            <button class="btn btn-ghost" id="ocr-add-files" type="button">添加图片</button>
+            <button class="btn btn-ghost" id="ocr-add-files" type="button">添加文件</button>
             <button class="btn btn-ghost" id="ocr-add-folder" type="button">添加文件夹</button>
             <button class="btn btn-ghost danger" id="ocr-clear-files" type="button">清空</button>
           </div>
@@ -332,26 +332,26 @@
         <div class="panel-head">
           <div>
             <h2>识别与校对</h2>
-            <p class="panel-hint">在图片上按住鼠标拖拽可框选区域；不框选则默认识别整张图片</p>
+            <p class="panel-hint">图片与 PDF 页面均可框选区域；不框选则默认识别整页</p>
           </div>
           <span class="panel-index">02</span>
         </div>
 
         <div class="ocr-toolbar">
-          <div class="detect-field">
-            <label for="ocr-lang">识别语言</label>
-            <select id="ocr-lang">
-              <option value="chi_sim+eng" selected>中文 + 英文（推荐）</option>
-              <option value="chi_sim">仅中文</option>
-              <option value="eng">仅英文 / 数字</option>
-            </select>
+          <div class="ocr-mode-field">
+            <span class="ocr-mode-label">识别模式</span>
+            <div class="ocr-mode" id="ocr-mode" role="group" aria-label="识别模式">
+              <button type="button" class="active" data-mode="fast">快速识别</button>
+              <button type="button" data-mode="handwriting">手写增强</button>
+            </div>
           </div>
           <button id="ocr-run-full" class="btn btn-primary" type="button">识别整图</button>
           <button id="ocr-run-region" class="btn btn-accent" type="button" disabled>识别选区</button>
           <button id="ocr-clear-selection" class="btn btn-ghost" type="button" disabled>清除选区</button>
-          <button id="ocr-run-all" class="btn btn-ghost" type="button">识别全部图片</button>
+          <button id="ocr-run-all" class="btn btn-ghost" type="button">识别全部</button>
           <button id="ocr-stop" class="btn btn-ghost hidden" type="button">停止</button>
         </div>
+        <p class="ocr-mode-hint">快速识别适合印刷体；手写增强使用高精度模型，更适合手写、连笔与复杂排版，单页耗时更长。</p>
 
         <div class="ocr-progress hidden" id="ocr-progress">
           <div class="progress-track"><div class="progress-bar" id="ocr-progress-bar"></div></div>
@@ -370,7 +370,7 @@
                 <div class="ocr-select-box hidden" id="ocr-select-box"></div>
               </div>
             </div>
-            <div class="ocr-viewer-tip">拖拽框选识别区域 · 点击图片空白处可取消选区</div>
+            <div class="ocr-viewer-tip">拖拽框选识别区域 · 点击图片空白处取消选区 · PDF 已按页拆分</div>
           </div>
 
           <div class="ocr-result-panel">
@@ -394,8 +394,8 @@
       </div>
 
       <footer class="view-foot">
-        <span>识别引擎：Tesseract.js · 本地离线运行</span>
-        <span>语言模型：简体中文 + 英文</span>
+        <span>识别引擎：PaddleOCR PP-OCRv5 · 本地离线推理</span>
+        <span>支持图片 / PDF 逐页识别 · 手写增强模式</span>
       </footer>
     </section>
   </main>
@@ -404,7 +404,7 @@
 <div class="toast-wrap" id="toast-wrap" aria-live="polite"></div>
 
 <script src="vendor/xlsx.full.min.js"></script>
-<script src="vendor/tesseract/tesseract.min.js"></script>
+<script src="vendor/pdfjs/pdf.min.js"></script>
 <script src="assets/js/region-data.js"></script>
 <script src="assets/js/idcard.js"></script>
 <script src="assets/js/app.js"></script>

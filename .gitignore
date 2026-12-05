@@ -7,3 +7,7 @@ __pycache__/
 
 # 本地生成的桌面程序
 ToolHub.exe
+ToolHub/
+
+# OCR 离线模型（体积较大，随程序打包分发）
+vendor/ocr-models/

@@ -1,24 +1,25 @@
 /* ============================================================
  * 工具仓 · OCR 文字识别
- * 基于 Tesseract.js，本地离线识别
+ * 引擎：PaddleOCR PP-OCRv5（RapidOCR + ONNX Runtime，本地离线）
+ * 支持：图片 / PDF 逐页 / 批量 / 框选 / 手写增强
  * ============================================================ */
 (function () {
   'use strict';
 
   var $ = function (sel) { return document.querySelector(sel); };
   var IMAGE_RE = /\.(jpe?g|png|webp|bmp|gif)$/i;
+  var PDF_RE = /\.pdf$/i;
   var MAX_SIDE = 3200;
   var uid = 0;
 
   var state = {
     images: [],
     currentId: null,
-    worker: null,
-    workerLang: '',
+    mode: 'fast',
     running: false,
     stop: false,
     initialized: false,
-    progressCtx: null,
+    modelLoaded: false,
     available: location.protocol === 'http:' || location.protocol === 'https:'
   };
 
@@ -49,7 +50,11 @@
   }
 
   function isImageFile(file) {
-    return !!file && IMAGE_RE.test(file.name || '');
+    return !!file && (IMAGE_RE.test(file.name || '') || /^image\//i.test(file.type || ''));
+  }
+
+  function isPdfFile(file) {
+    return !!file && (PDF_RE.test(file.name || '') || file.type === 'application/pdf');
   }
 
   function fileKey(file) {
@@ -109,44 +114,140 @@
     img.src = item.url;
   }
 
-  function addFiles(fileList) {
+  function createImageItem(file, key, name) {
+    return {
+      id: 'img_' + (++uid),
+      key: key,
+      file: file,
+      name: name,
+      size: file ? file.size : 0,
+      url: URL.createObjectURL(file),
+      objectUrl: true,
+      img: null,
+      width: 0,
+      height: 0,
+      selection: null,
+      text: '',
+      status: 'pending',
+      error: '',
+      ready: null,
+      pdf: false
+    };
+  }
+
+  /* ---------------- PDF 导入 ---------------- */
+  function ensurePdfLib() {
+    if (!window.pdfjsLib) throw new Error('PDF 解析组件未加载');
+    window.pdfjsLib.GlobalWorkerOptions.workerSrc = 'vendor/pdfjs/pdf.worker.min.js';
+    return window.pdfjsLib;
+  }
+
+  function canvasToBlob(canvas) {
+    return new Promise(function (resolve) {
+      if (canvas.toBlob) {
+        canvas.toBlob(function (blob) { resolve(blob); }, 'image/jpeg', 0.92);
+      } else {
+        resolve(null);
+      }
+    });
+  }
+
+  async function importPdf(file, added) {
+    var pdfjsLib = ensurePdfLib();
+    var buffer = await file.arrayBuffer();
+    var doc = await pdfjsLib.getDocument({ data: new Uint8Array(buffer), isEvalSupported: false }).promise;
+    var total = doc.numPages;
+    try {
+      for (var p = 1; p <= total; p++) {
+        var key = fileKey(file) + '#p' + p;
+        if (state.images.some(function (item) { return item.key === key; })) continue;
+        showProgress(Math.max(0.05, p / total), '正在解析 PDF 第 ' + p + '/' + total + ' 页…');
+        var page = await doc.getPage(p);
+        var base = page.getViewport({ scale: 1 });
+        var scale = Math.min(2.4, Math.max(1.5, 1800 / Math.max(1, base.width)));
+        var viewport = page.getViewport({ scale: scale });
+        var canvas = document.createElement('canvas');
+        canvas.width = Math.max(1, Math.round(viewport.width));
+        canvas.height = Math.max(1, Math.round(viewport.height));
+        var ctx = canvas.getContext('2d');
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        await page.render({ canvasContext: ctx, viewport: viewport }).promise;
+
+        var blob = await canvasToBlob(canvas);
+        var item = {
+          id: 'img_' + (++uid),
+          key: key,
+          file: null,
+          name: file.name + ' · 第 ' + p + ' 页',
+          size: blob ? blob.size : 0,
+          url: blob ? URL.createObjectURL(blob) : canvas.toDataURL('image/jpeg', 0.92),
+          objectUrl: !!blob,
+          img: null,
+          width: 0,
+          height: 0,
+          selection: null,
+          text: '',
+          status: 'pending',
+          error: '',
+          ready: null,
+          pdf: true,
+          pdfPage: p,
+          pdfName: file.name
+        };
+        state.images.push(item);
+        added.push(item);
+        loadImage(item);
+        page.cleanup();
+        canvas.width = canvas.height = 0;
+      }
+    } finally {
+      if (doc.destroy) doc.destroy();
+    }
+  }
+
+  /* ---------------- 文件导入 ---------------- */
+  async function addFiles(fileList) {
     if (!state.available) {
-      toast('请通过项目根目录的「启动工具仓.bat」打开后再使用 OCR', 'error');
+      toast('请双击桌面「工具仓」快捷方式打开后再使用 OCR', 'error');
       return;
     }
-    var files = Array.prototype.slice.call(fileList || []).filter(isImageFile);
+    var files = Array.prototype.slice.call(fileList || []).filter(function (file) {
+      return isImageFile(file) || isPdfFile(file);
+    });
     if (!files.length) {
-      toast('未找到支持的图片文件（JPG / PNG / WEBP / BMP / GIF）', 'error');
+      toast('未找到支持的文件（JPG / PNG / WEBP / BMP / GIF / PDF）', 'error');
       return;
     }
 
     var added = [];
-    files.forEach(function (file) {
-      var key = fileKey(file);
-      var exists = state.images.some(function (item) { return item.key === key; });
-      if (exists) return;
-      var item = {
-        id: 'img_' + (++uid),
-        key: key,
-        file: file,
-        name: file.name || ('图片 ' + (state.images.length + 1)),
-        url: URL.createObjectURL(file),
-        img: null,
-        width: 0,
-        height: 0,
-        selection: null,
-        text: '',
-        status: 'pending',
-        error: '',
-        ready: null
-      };
-      state.images.push(item);
-      added.push(item);
-      loadImage(item);
-    });
+    var pdfCount = 0;
+    try {
+      for (var i = 0; i < files.length; i++) {
+        var file = files[i];
+        if (isPdfFile(file)) {
+          pdfCount += 1;
+          try {
+            await importPdf(file, added);
+          } catch (err) {
+            console.error(err);
+            toast('PDF 解析失败：' + file.name + '（' + (err && err.message ? err.message : err) + '）', 'error');
+          }
+        } else {
+          var key = fileKey(file);
+          if (state.images.some(function (item) { return item.key === key; })) continue;
+          var item = createImageItem(file, key, file.name || ('图片 ' + (state.images.length + 1)));
+          state.images.push(item);
+          added.push(item);
+          loadImage(item);
+        }
+      }
+    } finally {
+      hideProgress();
+    }
 
     if (!added.length) {
-      toast('这些图片已经在列表中了');
+      toast('这些文件已经在列表中了');
       return;
     }
 
@@ -156,7 +257,7 @@
     if (!state.currentId) select(added[0].id);
     updateFileCount();
     renderThumbs();
-    toast('已添加 ' + added.length + ' 张图片');
+    toast('已添加 ' + added.length + ' 项' + (pdfCount ? '（含 ' + pdfCount + ' 个 PDF）' : ''));
   }
 
   function select(id) {
@@ -201,7 +302,7 @@
     if (item && sel && item.width) {
       dom.selectionInfo.textContent = '选区 ' + Math.round(sel.w * item.width) + ' × ' + Math.round(sel.h * item.height) + ' px';
     } else {
-      dom.selectionInfo.textContent = '整张图片';
+      dom.selectionInfo.textContent = item && item.pdf ? ('第 ' + item.pdfPage + ' 页 · 整页') : '整张图片';
     }
     dom.runRegion.disabled = state.running || !sel;
     dom.clearSel.disabled = state.running || !sel;
@@ -225,7 +326,7 @@
 
       var del = el('button', 'ocr-thumb-del', '×');
       del.type = 'button';
-      del.title = '移除这张图片';
+      del.title = '移除这一项';
       del.addEventListener('click', function (e) {
         e.stopPropagation();
         removeItem(item.id);
@@ -239,14 +340,18 @@
 
   function updateFileCount() {
     if (!dom.fileCount) return;
-    var total = state.images.reduce(function (sum, item) { return sum + (item.file ? item.file.size : 0); }, 0);
+    var total = state.images.reduce(function (sum, item) { return sum + (item.size || 0); }, 0);
     var size = total > 1024 * 1024 ? (total / 1024 / 1024).toFixed(1) + ' MB' : Math.max(1, Math.round(total / 1024)) + ' KB';
-    dom.fileCount.textContent = '已选择 ' + state.images.length + ' 张图片 · ' + size;
+    dom.fileCount.textContent = '已选择 ' + state.images.length + ' 项 · ' + size;
+  }
+
+  function releaseItem(item) {
+    if (item.objectUrl && item.url) URL.revokeObjectURL(item.url);
   }
 
   function removeItem(id) {
     if (state.running) {
-      toast('识别进行中，暂时无法删除图片', 'error');
+      toast('识别进行中，暂时无法删除文件', 'error');
       return;
     }
     var idx = -1;
@@ -254,8 +359,7 @@
       if (state.images[i].id === id) { idx = i; break; }
     }
     if (idx < 0) return;
-    var item = state.images[idx];
-    URL.revokeObjectURL(item.url);
+    releaseItem(state.images[idx]);
     state.images.splice(idx, 1);
     if (!state.images.length) {
       resetAll();
@@ -273,7 +377,7 @@
   }
 
   function resetAll() {
-    state.images.forEach(function (item) { URL.revokeObjectURL(item.url); });
+    state.images.forEach(releaseItem);
     state.images = [];
     state.currentId = null;
     state.stop = false;
@@ -285,11 +389,10 @@
     if (dom.dropzone) dom.dropzone.classList.remove('hidden');
     if (dom.image) dom.image.removeAttribute('src');
     if (dom.selectBox) dom.selectBox.classList.add('hidden');
-    if (dom.lines) dom.lines.innerHTML = '<div class="ocr-empty">尚未识别。点击「识别整图」或框选区域后点击「识别选区」。</div>';
+    if (dom.lines) dom.lines.innerHTML = '<div class="ocr-empty">尚未识别。点击「识别整图」，或框选区域后点击「识别选区」。</div>';
     if (dom.lineCount) dom.lineCount.textContent = '0 行';
     hideProgress();
     updateExportHint();
-    resetWorker();
   }
 
   /* ---------------- 识别结果 ---------------- */
@@ -305,11 +408,15 @@
     dom.lineCount.textContent = count + ' 行';
   }
 
+  function emptyHint() {
+    return '尚未识别。点击「识别整图」，或框选区域后点击「识别选区」。';
+  }
+
   function renderLines() {
     var item = current();
     dom.lines.innerHTML = '';
     if (!item || !item.text) {
-      dom.lines.appendChild(el('div', 'ocr-empty', '尚未识别。点击「识别整图」或框选区域后点击「识别选区」。'));
+      dom.lines.appendChild(el('div', 'ocr-empty', emptyHint()));
       dom.lineCount.textContent = '0 行';
       return;
     }
@@ -394,7 +501,7 @@
   function updateExportHint() {
     if (!dom.exportHint) return;
     var count = recognizedItems().length;
-    dom.exportHint.textContent = count ? ('已识别 ' + count + ' 张图片，可导出') : '识别完成后可导出';
+    dom.exportHint.textContent = count ? ('已识别 ' + count + ' 项，可导出') : '识别完成后可导出';
   }
 
   function download(blob, filename) {
@@ -446,59 +553,7 @@
     toast('Word 文件已导出');
   }
 
-  /* ---------------- 识别引擎 ---------------- */
-  function handleLog(message) {
-    var ctx = state.progressCtx;
-    if (!ctx || !message) return;
-    var statusMap = {
-      'loading tesseract core': '加载识别引擎',
-      'initializing tesseract': '初始化识别引擎',
-      'loading language traineddata': '加载语言模型',
-      'initializing api': '初始化接口',
-      'recognizing text': '识别中'
-    };
-    if (message.status === 'recognizing text') {
-      var progress = ctx.base + (message.progress || 0) * ctx.weight;
-      showProgress(progress, ctx.label + ' · ' + Math.round((message.progress || 0) * 100) + '%');
-    } else if (statusMap[message.status]) {
-      showProgress(ctx.base, statusMap[message.status] + '…');
-    }
-  }
-
-  function resetWorker() {
-    if (state.worker) {
-      try { state.worker.terminate(); } catch (err) { /* ignore */ }
-    }
-    state.worker = null;
-    state.workerLang = '';
-  }
-
-  async function ensureWorker(lang) {
-    if (state.worker && state.workerLang === lang) return state.worker;
-    resetWorker();
-    if (typeof Tesseract === 'undefined') {
-      throw new Error('OCR 引擎未加载，请通过「启动工具仓.bat」打开');
-    }
-    state.progressCtx = { base: 0, weight: 1, label: '准备识别' };
-    showProgress(0, '加载识别引擎…');
-    var worker = await Tesseract.createWorker(lang, 1, {
-      workerPath: 'vendor/tesseract/worker.min.js',
-      corePath: 'vendor/tesseract/tesseract-core-simd-lstm.wasm.js',
-      langPath: 'vendor/tessdata',
-      cacheMethod: 'write',
-      logger: handleLog,
-      errorHandler: function (err) { console.error('OCR worker error:', err); }
-    });
-    await worker.setParameters({
-      tessedit_pageseg_mode: '3',
-      preserve_interword_spaces: '1',
-      user_defined_dpi: '300'
-    });
-    state.worker = worker;
-    state.workerLang = lang;
-    return worker;
-  }
-
+  /* ---------------- 识别引擎（本地 PP-OCRv5 服务） ---------------- */
   function makeCanvas(item, selection) {
     var sx = 0;
     var sy = 0;
@@ -531,6 +586,28 @@
     return canvas;
   }
 
+  async function requestOcr(dataUrl) {
+    var res;
+    try {
+      res = await fetch('api/ocr', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ mode: state.mode, image: dataUrl })
+      });
+    } catch (err) {
+      throw new Error('无法连接本地识别服务，请通过桌面「工具仓」快捷方式启动');
+    }
+    var json = null;
+    try { json = await res.json(); } catch (err) { json = null; }
+    if (!res.ok || !json || !json.ok) {
+      if (res.status === 404 || res.status === 501) {
+        throw new Error('当前页面不是由工具仓程序启动的，请双击桌面「工具仓」快捷方式');
+      }
+      throw new Error((json && json.error) ? json.error : ('识别服务异常（HTTP ' + res.status + '）'));
+    }
+    return json;
+  }
+
   async function recognizeItem(item, selection) {
     if (!item.ready) throw new Error('图片尚未加载完成');
     var ready = await item.ready;
@@ -539,34 +616,27 @@
     item.status = 'running';
     item.error = '';
     renderThumbs();
-    var worker = await ensureWorker(dom.lang.value);
-    await worker.setParameters({ tessedit_pageseg_mode: selection ? '6' : '3' });
     var canvas = makeCanvas(item, selection);
-    var result = await worker.recognize(canvas);
-    item.text = normalizeText(result && result.data ? result.data.text : '');
+    var dataUrl = canvas.toDataURL('image/jpeg', 0.95);
+    canvas.width = canvas.height = 0;
+
+    showProgress(0.25, state.modelLoaded ? '正在识别…' : '首次识别，正在加载本地模型…');
+    var result = await requestOcr(dataUrl);
+    item.text = normalizeText((result.texts || []).join('\n'));
     item.status = 'done';
+    state.modelLoaded = true;
     if (state.currentId === item.id) renderLines();
     renderThumbs();
     updateExportHint();
-  }
-
-  function engineFailed(err) {
-    resetWorker();
-    var msg = err && err.message ? err.message : String(err);
-    console.error(err);
-    toast('识别失败：' + msg, 'error');
-    var item = current();
-    if (item && item.status === 'running') {
-      item.status = 'fail';
-      item.error = msg;
-      renderThumbs();
+    if (!(result.texts || []).length) {
+      toast('这一项未识别到文字，可尝试框选区域或切换手写增强', 'error');
     }
-    showProgress(0, '识别失败');
+    return result;
   }
 
   function guardReady() {
     if (!state.available) {
-      toast('请通过项目根目录的「启动工具仓.bat」打开后再使用 OCR', 'error');
+      toast('请双击桌面「工具仓」快捷方式打开后再使用 OCR', 'error');
       return false;
     }
     return true;
@@ -576,7 +646,6 @@
     state.running = on;
     dom.runFull.disabled = on;
     dom.runAll.disabled = on;
-    dom.lang.disabled = on;
     dom.stop.disabled = false;
     dom.stop.textContent = '停止';
     dom.stop.classList.toggle('hidden', !on);
@@ -584,6 +653,9 @@
     var hasSel = !!(item && item.selection);
     dom.runRegion.disabled = on || !hasSel;
     dom.clearSel.disabled = on || !hasSel;
+    if (dom.modeButtons) {
+      dom.modeButtons.forEach(function (btn) { btn.disabled = on; });
+    }
   }
 
   async function runCurrent(useSelection) {
@@ -600,58 +672,63 @@
     }
 
     setRunningUI(true);
-    state.progressCtx = { base: 0, weight: 1, label: '识别中' };
     try {
-      await ensureWorker(dom.lang.value);
-      await recognizeItem(item, useSelection ? item.selection : null);
-      showProgress(1, '识别完成');
+      var result = await recognizeItem(item, useSelection ? item.selection : null);
+      showProgress(1, '识别完成 · 用时 ' + result.elapsed + ' 秒');
       toast('识别完成');
     } catch (err) {
       engineFailed(err);
     } finally {
       setRunningUI(false);
-      state.progressCtx = null;
     }
   }
 
   async function runAll() {
     if (!guardReady() || state.running || !state.images.length) return;
-    state.running = true;
     state.stop = false;
     setRunningUI(true);
 
     var total = state.images.length;
     var okCount = 0;
     try {
-      state.progressCtx = { base: 0, weight: 1, label: '准备识别' };
-      await ensureWorker(dom.lang.value);
       for (var i = 0; i < total; i++) {
         if (state.stop) break;
         var item = state.images[i];
         if (!item) continue;
         select(item.id);
-        state.progressCtx = { base: i / total, weight: 1 / total, label: '正在识别 ' + (i + 1) + '/' + total };
         try {
           await recognizeItem(item, item.selection || null);
           okCount += 1;
+          showProgress((i + 1) / total, '进度 ' + (i + 1) + '/' + total);
         } catch (err) {
           item.status = 'fail';
           item.error = err && err.message ? err.message : String(err);
           renderThumbs();
-          toast('第 ' + (i + 1) + ' 张识别失败：' + item.error, 'error');
-          if (!state.worker) throw err;
+          toast('第 ' + (i + 1) + ' 项识别失败：' + item.error, 'error');
+          if (/无法连接本地识别服务|不是由工具仓程序启动/.test(item.error)) throw err;
         }
       }
-      showProgress(state.stop ? okCount / total : 1, state.stop ? ('已停止 · 完成 ' + okCount + '/' + total) : ('全部完成 · 共 ' + total + ' 张'));
-      toast(state.stop ? ('已停止，完成 ' + okCount + ' 张') : ('批量识别完成，共 ' + total + ' 张'));
+      showProgress(state.stop ? okCount / total : 1, state.stop ? ('已停止 · 完成 ' + okCount + '/' + total) : ('全部完成 · 共 ' + total + ' 项'));
+      toast(state.stop ? ('已停止，完成 ' + okCount + ' 项') : ('批量识别完成，共 ' + total + ' 项'));
     } catch (err) {
       engineFailed(err);
     } finally {
-      state.running = false;
       state.stop = false;
       setRunningUI(false);
-      state.progressCtx = null;
     }
+  }
+
+  function engineFailed(err) {
+    var msg = err && err.message ? err.message : String(err);
+    console.error(err);
+    toast('识别失败：' + msg, 'error');
+    var item = current();
+    if (item && item.status === 'running') {
+      item.status = 'fail';
+      item.error = msg;
+      renderThumbs();
+    }
+    showProgress(0, '识别失败');
   }
 
   /* ---------------- 框选交互 ---------------- */
@@ -704,6 +781,16 @@
     e.preventDefault();
   }
 
+  /* ---------------- 识别模式 ---------------- */
+  function setMode(mode) {
+    state.mode = mode === 'handwriting' ? 'handwriting' : 'fast';
+    if (dom.modeButtons) {
+      dom.modeButtons.forEach(function (btn) {
+        btn.classList.toggle('active', btn.getAttribute('data-mode') === state.mode);
+      });
+    }
+  }
+
   /* ---------------- 初始化 ---------------- */
   function init() {
     if (state.initialized) return;
@@ -723,7 +810,7 @@
       clearFiles: $('#ocr-clear-files'),
       thumbs: $('#ocr-thumbs'),
       workspace: $('#ocr-workspace'),
-      lang: $('#ocr-lang'),
+      mode: $('#ocr-mode'),
       runFull: $('#ocr-run-full'),
       runRegion: $('#ocr-run-region'),
       clearSel: $('#ocr-clear-selection'),
@@ -745,6 +832,8 @@
       exportDoc: $('#ocr-export-doc'),
       exportHint: $('#ocr-export-hint')
     };
+
+    dom.modeButtons = dom.mode ? Array.prototype.slice.call(dom.mode.querySelectorAll('button[data-mode]')) : [];
 
     if (!state.available) {
       dom.notice.classList.remove('hidden');
@@ -791,7 +880,7 @@
     });
     dom.dropzone.addEventListener('drop', async function (e) {
       if (!state.available) {
-        toast('请通过项目根目录的「启动工具仓.bat」打开后再使用 OCR', 'error');
+        toast('请双击桌面「工具仓」快捷方式打开后再使用 OCR', 'error');
         return;
       }
       var files = [];
@@ -816,17 +905,18 @@
         return;
       }
       resetAll();
-      toast('已清空图片列表');
+      toast('已清空文件列表');
     });
 
-    dom.lang.addEventListener('change', function () {
-      if (state.running) {
-        dom.lang.value = state.workerLang || 'chi_sim+eng';
-        toast('识别进行中，暂时无法切换语言', 'error');
-        return;
-      }
-      resetWorker();
-    });
+    if (dom.modeButtons.length) {
+      dom.modeButtons.forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          if (state.running) return;
+          setMode(btn.getAttribute('data-mode'));
+          toast(state.mode === 'handwriting' ? '已切换到手写增强模式，识别速度会变慢' : '已切换到快速识别模式');
+        });
+      });
+    }
 
     dom.runFull.addEventListener('click', function () { runCurrent(false); });
     dom.runRegion.addEventListener('click', function () { runCurrent(true); });

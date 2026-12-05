@@ -82,7 +82,7 @@
     var views = { idcard: $('#view-idcard'), ocr: $('#view-ocr') };
     var meta = {
       idcard: { title: '身份证号校验', chip1: 'GB 11643-1999', chip2: '离线可用', doc: '身份证号校验 · 工具仓' },
-      ocr: { title: 'OCR 文字识别', chip1: 'Tesseract OCR', chip2: '本地识别', doc: 'OCR 文字识别 · 工具仓' }
+      ocr: { title: 'OCR 文字识别', chip1: 'PP-OCRv5 · PaddleOCR', chip2: '本地离线', doc: 'OCR 文字识别 · 工具仓' }
     };
     var buttons = $$('.tool-item[data-tool]');
 

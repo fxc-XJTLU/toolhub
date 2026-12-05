@@ -1192,6 +1192,35 @@ td.rowno, th.rowno {
 .ocr-toolbar { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px; }
 .ocr-toolbar .detect-field { min-width: 190px; max-width: 230px; flex: 0 1 230px; }
 .ocr-toolbar .btn { height: 40px; padding: 0 16px; border-radius: 9px; font-size: 12px; }
+
+.ocr-mode-field { display: flex; flex-direction: column; gap: 6px; margin-right: 4px; }
+.ocr-mode-label { font-size: 11px; color: var(--muted); letter-spacing: 0.04em; }
+.ocr-mode {
+  display: inline-flex;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: rgba(10, 18, 33, 0.65);
+}
+.ocr-mode button {
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font-size: 12px;
+  padding: 7px 13px;
+  border-radius: 7px;
+  transition: background 0.2s ease, color 0.2s ease, box-shadow 0.2s ease;
+}
+.ocr-mode button:hover:not(:disabled) { color: var(--text-2); background: rgba(148, 163, 184, 0.07); }
+.ocr-mode button.active {
+  color: #fff;
+  background: linear-gradient(120deg, rgba(45, 212, 191, 0.18), rgba(56, 189, 248, 0.08));
+  box-shadow: inset 0 0 0 1px rgba(45, 212, 191, 0.3);
+}
+.ocr-mode button:disabled { opacity: 0.5; cursor: default; }
+.ocr-mode-hint { margin: 10px 0 0; font-size: 11px; line-height: 1.7; color: var(--muted); }
+
 .ocr-progress { display: flex; align-items: center; gap: 12px; margin-top: 14px; }
 
 .ocr-work {
