@@ -77,6 +77,44 @@
     });
   })();
 
+  /* ---------------- 工具模块切换 ---------------- */
+  (function initTools() {
+    var views = { idcard: $('#view-idcard'), ocr: $('#view-ocr') };
+    var meta = {
+      idcard: { title: '身份证号校验', chip1: 'GB 11643-1999', chip2: '离线可用', doc: '身份证号校验 · 工具仓' },
+      ocr: { title: 'OCR 文字识别', chip1: 'Tesseract OCR', chip2: '本地识别', doc: 'OCR 文字识别 · 工具仓' }
+    };
+    var buttons = $$('.tool-item[data-tool]');
+
+    function activate(tool) {
+      if (!views[tool]) tool = 'idcard';
+      buttons.forEach(function (btn) {
+        var on = btn.getAttribute('data-tool') === tool;
+        btn.classList.toggle('active', on);
+        if (on) btn.setAttribute('aria-current', 'page');
+        else btn.removeAttribute('aria-current');
+      });
+      Object.keys(views).forEach(function (key) {
+        if (views[key]) views[key].classList.toggle('hidden', key !== tool);
+      });
+      var crumb = document.querySelector('.crumbs strong');
+      if (crumb) crumb.textContent = meta[tool].title;
+      var chip1 = $('#top-chip-1');
+      var chip2 = $('#top-chip-2');
+      if (chip1) chip1.textContent = meta[tool].chip1;
+      if (chip2) chip2.innerHTML = '<span class="chip-dot"></span>' + meta[tool].chip2;
+      document.title = meta[tool].doc;
+      if (tool === 'ocr' && window.OCR) window.OCR.activate();
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+
+    buttons.forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        activate(btn.getAttribute('data-tool'));
+      });
+    });
+  })();
+
   /* ============================================================
    * 单号校验
    * ============================================================ */
@@ -1102,6 +1140,8 @@
 
     $('#export-btn').addEventListener('click', exportResult);
   })();
+
+  window.toolHubToast = toast;
 
   /* ---------------- 全局错误兜底 ---------------- */
   window.addEventListener('unhandledrejection', function (e) {
