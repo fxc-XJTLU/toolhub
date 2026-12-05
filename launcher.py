@@ -93,7 +93,7 @@ class QuietHandler(http.server.SimpleHTTPRequestHandler):
             engine = getattr(self.server, "ocr", None)
             self.send_json({
                 "ok": True,
-                "engine": "RapidOCR · PP-OCRv5 + 读光手写",
+                "engine": "RapidOCR · PP-OCRv5",
                 "modes": ["fast", "handwriting"],
                 "missing_models": engine.missing_models() if engine else [],
             })
