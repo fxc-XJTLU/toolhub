@@ -1,0 +1,22 @@
+{
+  "name": "工具仓 TOOLHUB",
+  "short_name": "工具仓",
+  "description": "简洁、离线可用的工具集合平台",
+  "start_url": "/index.html",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#070d18",
+  "theme_color": "#070d18",
+  "icons": [
+    {
+      "src": "assets/brand/toolhub-192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "assets/brand/toolhub-512.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    }
+  ]
+}
