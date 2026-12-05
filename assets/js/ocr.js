@@ -913,7 +913,7 @@
         btn.addEventListener('click', function () {
           if (state.running) return;
           setMode(btn.getAttribute('data-mode'));
-          toast(state.mode === 'handwriting' ? '已切换到手写增强模式，识别速度会变慢' : '已切换到快速识别模式');
+          toast(state.mode === 'handwriting' ? '已切换到手写增强模式（专用手写模型）' : '已切换到快速识别模式');
         });
       });
     }
