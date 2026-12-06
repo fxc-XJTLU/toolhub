@@ -71,31 +71,49 @@
 
   /**
    * 解析前 6 位行政区划码
-   * 优先精确匹配区县；其次市级；最后省级（历史区划兜底）
+   * 优先精确匹配区县；其次历史区划；再次市级；最后省级（兜底）
    */
   function resolveRegion(code) {
     var R = global.REGION_DATA || { p: {}, c: {}, a: {} };
+    var H = global.REGION_HISTORY || {};
     var provinceCode = code.slice(0, 2);
     var cityCode = code.slice(0, 4);
     var provinceName = R.p[provinceCode];
 
-    if (!provinceName) {
+    var areaEntry = R.a[code];
+    var history = areaEntry ? null : H[code];
+
+    if (!provinceName && !history) {
       return {
-        valid: false, exact: false, code: code,
-        province: '', city: '', area: '', path: ''
+        valid: false, exact: false, historical: false, code: code,
+        province: '', city: '', area: '', path: '',
+        startYear: null, endYear: null, newCode: '', newName: ''
       };
     }
 
     var cityName = '';
     var areaName = '';
     var exact = false;
-    var areaEntry = R.a[code];
+    var historical = false;
+    var startYear = null;
+    var endYear = null;
+    var newCode = '';
+    var newName = '';
 
     if (areaEntry) {
       var cityEntry = R.c[areaEntry[0]];
       cityName = cityEntry ? cityEntry[1] : '';
       areaName = areaEntry[1];
       exact = true;
+    } else if (history) {
+      historical = true;
+      provinceName = history[0] || provinceName;
+      cityName = history[1] || '';
+      areaName = history[2] || '';
+      startYear = history[3] || null;
+      endYear = history[4] || null;
+      newCode = history[5] || '';
+      if (newCode && R.a[newCode]) newName = R.a[newCode][1];
     } else if (R.c[cityCode]) {
       cityName = R.c[cityCode][1];
     }
@@ -110,11 +128,16 @@
     return {
       valid: true,
       exact: exact,
+      historical: historical,
       code: code,
       province: provinceName,
       city: cityName,
       area: areaName,
-      path: parts.join(' / ')
+      path: parts.join(' / '),
+      startYear: startYear,
+      endYear: endYear,
+      newCode: newCode,
+      newName: newName
     };
   }
 
@@ -288,11 +311,22 @@
         checks.push({ key: 'region', name: '行政区划码', ok: false, detail: regionDetail });
         errors.push('行政区划码无效：' + regionDetail);
       } else {
+        var regionDetail = region.path + '（' + region.code + '）';
+        if (region.historical) regionDetail += ' · 历史区划';
         checks.push({
           key: 'region', name: '行政区划码', ok: true,
-          detail: region.path + '（' + region.code + '）'
+          detail: regionDetail
         });
-        if (!region.exact) {
+        if (region.historical) {
+          var histName = region.area || region.city || region.province;
+          var span = region.startYear
+            ? '（' + region.startYear + (region.endYear ? '–' + region.endYear : ' 至今') + '，已撤销或更名）'
+            : '（已撤销或更名）';
+          var next = region.newCode
+            ? '，现为' + (region.newName || '代码 ' + region.newCode) + '（' + region.newCode + '）'
+            : '';
+          warnings.push('行政区划码 ' + region.code + ' 为历史区划：原' + histName + span + next);
+        } else if (!region.exact) {
           warnings.push('行政区划码 ' + region.code + ' 未精确匹配到区县，可能为历史区划，已按上级区划显示');
         }
       }

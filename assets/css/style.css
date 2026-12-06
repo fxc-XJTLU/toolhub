@@ -662,6 +662,19 @@ button { cursor: pointer; }
 .region-label { font-family: var(--mono); font-size: 12px; letter-spacing: 0.12em; color: #8fa2bd; }
 .region-path { margin-top: 5px; font-size: 19px; font-weight: 550; letter-spacing: 0.02em; color: #dcecff; }
 .region-path .sep { margin: 0 7px; color: rgba(148, 163, 184, 0.4); font-weight: 300; }
+.region-tag {
+  margin-left: 8px;
+  padding: 2px 8px;
+  font-family: var(--mono);
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  border-radius: 999px;
+  border: 1px solid rgba(245, 181, 69, 0.45);
+  color: var(--warn);
+  background: rgba(245, 181, 69, 0.1);
+  vertical-align: 2px;
+}
 .region-code {
   margin-left: auto;
   font-family: var(--mono);

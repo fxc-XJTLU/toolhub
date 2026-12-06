@@ -225,7 +225,19 @@
       });
       if (!parts.length) regionPath.textContent = '—';
       regionCode.textContent = region.code;
-      if (!region.exact) {
+      if (region.historical) {
+        regionPath.appendChild(el('span', 'region-tag', '历史区划'));
+        var histName = region.area || region.city || region.province;
+        var histSpan = region.startYear
+          ? '（' + region.startYear + (region.endYear ? '–' + region.endYear : ' 至今') + '）'
+          : '';
+        var histText = '该区划码为历史区划，原' + histName + histSpan;
+        if (region.newCode) {
+          histText += '，现为' + (region.newName || '代码 ' + region.newCode) + '（' + region.newCode + '）';
+        }
+        regionNote.textContent = histText + '。';
+        regionNote.classList.remove('hidden');
+      } else if (!region.exact) {
         regionNote.textContent = '该区划码未精确匹配到区县，可能为历史区划（已撤销或更名），以上按上级区划显示。';
         regionNote.classList.remove('hidden');
       }
