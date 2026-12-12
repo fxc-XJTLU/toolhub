@@ -32,7 +32,7 @@
       </div>
     </div>
 
-    <div class="side-label">工具模块 <span>02 / 04</span></div>
+    <div class="side-label">工具模块 <span>03 / 04</span></div>
 
     <nav class="tool-nav" aria-label="工具模块">
       <button class="tool-item active" data-tool="idcard" type="button">
@@ -58,17 +58,15 @@
         <span class="tool-badge">可用</span>
       </button>
 
-      <button class="tool-item disabled" type="button" disabled>
+      <button class="tool-item" data-tool="calllog" type="button">
         <span class="tool-icon" aria-hidden="true">
           <svg viewBox="0 0 24 24" fill="none">
-            <rect x="4" y="4" width="6" height="6" rx="1.4" stroke="currentColor" stroke-width="1.5"/>
-            <rect x="14" y="4" width="6" height="6" rx="1.4" stroke="currentColor" stroke-width="1.5"/>
-            <rect x="4" y="14" width="6" height="6" rx="1.4" stroke="currentColor" stroke-width="1.5"/>
-            <rect x="14" y="14" width="6" height="6" rx="1.4" stroke="currentColor" stroke-width="1.5"/>
+            <path d="M7.6 4.5h2.1l1.5 3.6-2 1.3a10.4 10.4 0 0 0 5.4 5.4l1.3-2 3.6 1.5v2.1a2 2 0 0 1-2.2 2A15.4 15.4 0 0 1 5.6 6.7a2 2 0 0 1 2-2.2Z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/>
+            <path d="M15.5 4.5h4M17.5 2.5v4" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" opacity=".55"/>
           </svg>
         </span>
-        <span class="tool-meta"><strong>更多工具</strong><small>COMING SOON</small></span>
-        <span class="tool-badge ghost">待添加</span>
+        <span class="tool-meta"><strong>话单分析</strong><small>CDR ANALYSIS</small></span>
+        <span class="tool-badge">可用</span>
       </button>
 
       <button class="tool-item disabled" type="button" disabled>
@@ -398,6 +396,236 @@
         <span>支持图片 / PDF 逐页识别 · 手写增强模式</span>
       </footer>
     </section>
+
+    <!-- ===================== 话单分析 ===================== -->
+    <section class="view hidden" id="view-calllog" aria-labelledby="calllog-title">
+      <div class="hero">
+        <div class="hero-tag"><span></span>CDR TOOL · 03</div>
+        <h1 id="calllog-title">话单分析<span class="hero-dot">.</span></h1>
+        <p>导入 HD(手机号码).csv 格式的话单，自动识别本机号码与固定表头，一键清洗重复与无效记录，支持按对方号码、年月、月度的通话统计、Top 20 排行与夜间通话分析。</p>
+      </div>
+
+      <!-- 01 导入（导入成功后自动隐藏） -->
+      <div class="panel" id="cdr-import-panel">
+        <div class="panel-head">
+          <div>
+            <h2>导入话单</h2>
+            <p class="panel-hint">文件名形如 HD(13505215695).csv，括号内的手机号即本机号码</p>
+          </div>
+          <span class="panel-index">01</span>
+        </div>
+
+        <div class="dropzone" id="cdr-dropzone" tabindex="0" role="button" aria-label="选择或拖拽话单文件">
+          <input type="file" id="cdr-file-input" accept=".csv,text/csv" hidden>
+          <div class="dz-icon" aria-hidden="true">
+            <svg viewBox="0 0 48 48" fill="none">
+              <path d="M24 32V13m0 0-6.5 6.5M24 13l6.5 6.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+              <path d="M12 29v4.5A3.5 3.5 0 0 0 15.5 37h17a3.5 3.5 0 0 0 3.5-3.5V29" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+              <path d="M8 8h6M8 8v6M40 8h-6M40 8v6M8 40h6M8 40v-6M40 40h-6M40 40v-6" stroke="currentColor" stroke-width="1.4" opacity=".4"/>
+            </svg>
+          </div>
+          <div class="dz-title">拖拽话单到此处，或 <span>点击选择文件</span></div>
+          <div class="dz-sub">文件仅在本机浏览器中解析，不会上传服务器</div>
+          <div class="dz-formats"><span>CSV</span><span>HD(手机号码)</span></div>
+        </div>
+      </div>
+
+      <!-- 导入后的分析区 -->
+      <div class="hidden" id="cdr-analysis">
+
+        <div class="cdr-filebar">
+          <div class="cdr-filebar-main">
+            <div class="file-icon">CDR</div>
+            <div class="file-info">
+              <strong id="cdr-owner-name">未命名机主</strong>
+              <small id="cdr-file-meta"></small>
+            </div>
+          </div>
+          <div class="cdr-filebar-fields">
+            <div class="detect-field">
+              <label for="cdr-owner">用户姓名</label>
+              <input id="cdr-owner" type="text" placeholder="给这个号码添加备注姓名" maxlength="24">
+            </div>
+            <span class="cdr-phone-chip" id="cdr-phone-chip">—</span>
+            <button id="cdr-reimport" class="btn btn-ghost" type="button">重新导入</button>
+          </div>
+        </div>
+
+        <!-- 02 一键清洗 -->
+        <div class="panel" id="cdr-clean-panel">
+          <div class="panel-head">
+            <div>
+              <h2>一键清洗</h2>
+              <p class="panel-hint">删除重复记录与通话时长为 0 的无效记录，后续所有统计均以清洗后的数据为准</p>
+            </div>
+            <span class="panel-index">02</span>
+          </div>
+
+          <div class="cdr-ctrl-row">
+            <button id="cdr-clean-run" class="btn btn-primary" type="button">一键清洗</button>
+            <span class="cdr-hint" id="cdr-clean-hint">清洗前请先确认数据已正确导入</span>
+          </div>
+
+          <div class="cdr-clean-result hidden" id="cdr-clean-result">
+            <div class="batch-summary" id="cdr-clean-summary"></div>
+            <div class="error-table-wrap">
+              <div class="error-head">已删除记录 <span id="cdr-clean-count-note"></span></div>
+              <div class="table-scroll"><table id="cdr-clean-table"></table></div>
+              <div class="cdr-pager" id="cdr-clean-pager"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 03 数据明细 -->
+        <div class="panel" id="cdr-detail-panel">
+          <div class="panel-head">
+            <div>
+              <h2>数据明细</h2>
+              <p class="panel-hint">展示清洗后的全部记录，可筛选对方号码、点击列头切换升序/降序</p>
+            </div>
+            <span class="panel-index">03</span>
+          </div>
+
+          <div class="cdr-ctrl-row">
+            <div class="detect-field">
+              <label for="cdr-detail-filter">筛选对方号码</label>
+              <input id="cdr-detail-filter" type="text" placeholder="输入号码片段，留空显示全部">
+            </div>
+            <span class="cdr-hint" id="cdr-detail-hint"></span>
+          </div>
+
+          <div class="table-scroll cdr-table-tall"><table id="cdr-detail-table"></table></div>
+          <div class="cdr-pager" id="cdr-detail-pager"></div>
+        </div>
+
+        <!-- 04 通话统计 -->
+        <div class="panel" id="cdr-stats-panel">
+          <div class="panel-head">
+            <div>
+              <h2>通话统计</h2>
+              <p class="panel-hint">基于清洗后的数据统计，表格列头可点击排序</p>
+            </div>
+            <span class="panel-index">04</span>
+          </div>
+
+          <div class="stats cdr-stats" id="cdr-overview">
+            <div class="stat">
+              <span class="stat-label">通话次数</span>
+              <div class="stat-value"><strong id="cdr-ov-count">0</strong><small>次</small></div>
+            </div>
+            <div class="stat">
+              <span class="stat-label">通话总时长</span>
+              <div class="stat-value"><strong id="cdr-ov-dur">0</strong><small>分钟</small></div>
+            </div>
+            <div class="stat">
+              <span class="stat-label">对方号码</span>
+              <div class="stat-value"><strong id="cdr-ov-peers">0</strong><small>个</small></div>
+            </div>
+            <div class="stat">
+              <span class="stat-label">夜间通话</span>
+              <div class="stat-value"><strong id="cdr-ov-night">0</strong><small>次</small></div>
+            </div>
+          </div>
+
+          <div class="cdr-toolbar">
+            <div class="cdr-tabs" id="cdr-tabs" role="tablist" aria-label="统计视图">
+              <button class="active" type="button" role="tab" data-cdr-tab="peers">对方号码</button>
+              <button type="button" role="tab" data-cdr-tab="ym">年月统计</button>
+              <button type="button" role="tab" data-cdr-tab="month">月度统计</button>
+              <button type="button" role="tab" data-cdr-tab="top">Top 20</button>
+              <button type="button" role="tab" data-cdr-tab="night">夜间通话</button>
+            </div>
+          </div>
+
+          <div class="cdr-tab-panel" id="cdr-tab-peers">
+            <div class="cdr-ctrl-row">
+              <button id="cdr-peer-chart" class="btn btn-ghost" type="button">绘制图表</button>
+              <span class="cdr-hint" id="cdr-peer-hint"></span>
+            </div>
+            <div class="cdr-chart hidden" id="cdr-peer-chart-box"></div>
+            <div class="table-scroll cdr-table-tall"><table id="cdr-peer-table"></table></div>
+            <div class="cdr-pager" id="cdr-peer-pager"></div>
+          </div>
+
+          <div class="cdr-tab-panel hidden" id="cdr-tab-ym">
+            <div class="cdr-ctrl-row">
+              <button id="cdr-ym-chart" class="btn btn-ghost" type="button">绘制图表</button>
+              <span class="cdr-hint">按年份 + 月份连续统计，缺失月份留空</span>
+            </div>
+            <div class="cdr-chart hidden" id="cdr-ym-chart-box"></div>
+            <div class="table-scroll"><table id="cdr-ym-table"></table></div>
+          </div>
+
+          <div class="cdr-tab-panel hidden" id="cdr-tab-month">
+            <div class="cdr-ctrl-row">
+              <div class="detect-field">
+                <label for="cdr-month-year">年份</label>
+                <select id="cdr-month-year"></select>
+              </div>
+              <button id="cdr-month-chart" class="btn btn-ghost" type="button">绘制图表</button>
+              <span class="cdr-hint">固定 12 个月，柱宽固定，没有数据的月份留空</span>
+            </div>
+            <div class="cdr-chart hidden" id="cdr-month-chart-box"></div>
+            <div class="table-scroll"><table id="cdr-month-table"></table></div>
+          </div>
+
+          <div class="cdr-tab-panel hidden" id="cdr-tab-top">
+            <div class="cdr-ctrl-row">
+              <div class="detect-field">
+                <label for="cdr-top-metric">排行维度</label>
+                <select id="cdr-top-metric">
+                  <option value="count">通话次数</option>
+                  <option value="duration">通话时长</option>
+                </select>
+              </div>
+              <div class="detect-field">
+                <label for="cdr-top-grain">统计粒度</label>
+                <select id="cdr-top-grain">
+                  <option value="year">年度</option>
+                  <option value="month">月度</option>
+                </select>
+              </div>
+              <div class="detect-field">
+                <label for="cdr-top-period">统计期间</label>
+                <select id="cdr-top-period"></select>
+              </div>
+              <button id="cdr-top-chart" class="btn btn-ghost" type="button">绘制图表</button>
+            </div>
+            <div class="cdr-chart hidden" id="cdr-top-chart-box"></div>
+            <div class="table-scroll cdr-table-tall"><table id="cdr-top-table"></table></div>
+          </div>
+
+          <div class="cdr-tab-panel hidden" id="cdr-tab-night">
+            <div class="cdr-ctrl-row">
+              <button id="cdr-night-chart" class="btn btn-ghost" type="button">按对方号码绘制图表</button>
+              <span class="cdr-hint" id="cdr-night-summary"></span>
+            </div>
+            <div class="cdr-chart hidden" id="cdr-night-chart-box"></div>
+
+            <div class="cdr-ctrl-row">
+              <div class="detect-field">
+                <label for="cdr-night-filter">筛选对方号码</label>
+                <input id="cdr-night-filter" type="text" placeholder="输入号码片段，留空显示全部">
+              </div>
+              <span class="cdr-hint" id="cdr-night-hint"></span>
+            </div>
+
+            <div class="cdr-sub-title">按对方号码统计 <span>NIGHT PEERS</span></div>
+            <div class="table-scroll"><table id="cdr-night-peer-table"></table></div>
+            <div class="cdr-pager" id="cdr-night-peer-pager"></div>
+
+            <div class="cdr-sub-title">夜间通话记录 <span>NIGHT RECORDS</span></div>
+            <div class="table-scroll cdr-table-tall"><table id="cdr-night-table"></table></div>
+            <div class="cdr-pager" id="cdr-night-pager"></div>
+          </div>
+        </div>
+      </div>
+
+      <footer class="view-foot">
+        <span>统计口径：清洗后的有效通话记录（已去除重复与零时长）</span>
+        <span>夜间通话：21:00 – 次日 09:00 · 数据仅在本机解析</span>
+      </footer>
+    </section>
   </main>
 </div>
 
@@ -410,5 +638,6 @@
 <script src="assets/js/idcard.js"></script>
 <script src="assets/js/app.js"></script>
 <script src="assets/js/ocr.js"></script>
+<script src="assets/js/calllog.js"></script>
 </body>
 </html>

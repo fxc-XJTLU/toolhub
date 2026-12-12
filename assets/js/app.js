@@ -79,10 +79,11 @@
 
   /* ---------------- 工具模块切换 ---------------- */
   (function initTools() {
-    var views = { idcard: $('#view-idcard'), ocr: $('#view-ocr') };
+    var views = { idcard: $('#view-idcard'), ocr: $('#view-ocr'), calllog: $('#view-calllog') };
     var meta = {
       idcard: { title: '身份证号校验', chip1: 'GB 11643-1999', chip2: '离线可用', doc: '身份证号校验 · 工具仓' },
-      ocr: { title: 'OCR 文字识别', chip1: 'PP-OCRv5 · PaddleOCR', chip2: '本地离线', doc: 'OCR 文字识别 · 工具仓' }
+      ocr: { title: 'OCR 文字识别', chip1: 'PP-OCRv5 · PaddleOCR', chip2: '本地离线', doc: 'OCR 文字识别 · 工具仓' },
+      calllog: { title: '话单分析', chip1: 'CDR · HD(手机号).csv', chip2: '本地解析', doc: '话单分析 · 工具仓' }
     };
     var buttons = $$('.tool-item[data-tool]');
 
@@ -105,6 +106,7 @@
       if (chip2) chip2.innerHTML = '<span class="chip-dot"></span>' + meta[tool].chip2;
       document.title = meta[tool].doc;
       if (tool === 'ocr' && window.OCR) window.OCR.activate();
+      if (tool === 'calllog' && window.CallLog) window.CallLog.activate();
       window.scrollTo({ top: 0, behavior: 'smooth' });
     }
 

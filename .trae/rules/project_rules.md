@@ -33,6 +33,8 @@ assets/js/idcard.js       IDCard.validate 纯校验逻辑（无 DOM），挂到 
 assets/js/region-data.js  window.REGION_DATA = {p:省, c:市, a:区县}，国家统计局 2024 版
 assets/js/region-history.js window.REGION_HISTORY，GB2260 历史区划（来源 xihan123/gb2260，CC0）
 assets/js/ocr.js          OCR 工具全部交互：导入/PDF 拆分/框选/识别/校对/导出
+assets/js/calllog.js      话单分析：HD(手机号码).csv 导入、去重、通话统计与自绘图表
+sample data/              话单样本（HD(手机号码).csv），仅本地测试用
 vendor/                   离线依赖：xlsx.full.min.js、pdfjs、tesseract（历史遗留）、ocr-models(未入库)
 ```
 
@@ -72,6 +74,16 @@ vendor/                   离线依赖：xlsx.full.min.js、pdfjs、tesseract（
 - `Global.text_score` 固定 0.45，调低会明显增加噪声行。
 - Word 导出是 HTML 伪装成 `.doc` 的 Blob，不引第三方 docx 库。
 
+**话单分析（`calllog.js`）**
+- 输入固定为 `HD(手机号码).csv`，GB18030 编码；单元格是 `"值\t"` 形式，解析后必须清掉尾随制表符。本机号码从文件名括号里取。导入成功后隐藏导入面板、直接进入分析区。
+- 「一键清洗」同时做两件事：删除通话时长为 0 的记录，再删重复记录。**清洗后的数据就是唯一统计口径，不要再加「仅有效通话 / 全部记录」这类切换**——加过一版已被用户否掉。
+- 去重键固定为「对方号码 + 通话时长 + 开始时间 + 事件类型」，同组保留字段最完整的一条（IMEI/IMSI/LAC/CI/经纬度非空多者优先）。
+- 所有明细表都要支持列头点击排序、按对方号码筛选、分页（每页 100 条）。不要一次性渲染几千行。
+- 夜间通话固定为 21:00–次日 09:00，需要同时给出「按对方号码的次数/时长统计 + 排行图」和「全部夜间记录明细」。
+- 年月统计是从最早月到最晚月连续排列（如 2024-12 … 2026-12），缺失月份补 0。
+- 柱状图必须固定柱宽（34px）并左对齐：**缺失月份留空，不能把柱子拉宽去填满容器**，也不能给 0 值柱留 `min-height`。
+- 图表全部用 DOM/CSS 自绘，**不要引入任何图表库**（离线约束）。
+
 **界面**
 - 校验结果区域的字号是用户特意要求放大的，不要为了「视觉平衡」调小。
 - 新增工具时，在侧边栏 `tool-nav` 增加 `button.tool-item[data-tool]`，在 `main` 里加一个 `.view` 区块，并把顶部面包屑与 `top-chip` 一起换掉。
@@ -85,7 +97,7 @@ vendor/                   离线依赖：xlsx.full.min.js、pdfjs、tesseract（
 2. **`onnxruntime` 必须锁 1.19.2**。在 i7-8750H + Python 3.12 上，1.22 报 `ImportError: DLL load failed ... 动态链接库(DLL)初始化例程失败`，1.31 直接 access violation 崩进程（连 `import onnxruntime` 都过不去）。装 `rapidocr` 时若把它顺带升级，整条 OCR 链路就废了，表现为「OCR 运行环境未就绪」或进程瞬间退出。恢复：`python -m pip install --no-deps --force-reinstall onnxruntime==1.19.2`。
 3. 手写增强曾试过「读光专用手写模型」（`5e62b6a`），随后被 `9c4189c` 整体回退。回退原因在仓库里没有记录；如果还想往这个方向走，先看这两个提交的 diff，并重新评估识别质量与耗时的取舍。
 4. `vendor/tesseract`、`vendor/tessdata` 是早期 OCR 方案的遗留资源，当前代码已不引用，可清理（确认无引用后再删）。
-5. 侧边栏还有两个「更多工具」占位按钮（`disabled`），新增工具时替换其中之一，并同步 `02 / 04` 这个计数。
+5. 侧边栏只剩一个「更多工具」占位按钮（`disabled`），新增工具时替换它，并同步 `03 / 04` 这个计数。
 6. `ToolHub.exe` / `ToolHub/` / `build/` / `dist/` 均不入库，打包用 PyInstaller（`--noconsole`，把 `vendor/ocr-models` 一起打进去）。
 
 ## 八、运行与验证
