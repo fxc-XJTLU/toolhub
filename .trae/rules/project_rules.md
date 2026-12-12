@@ -79,10 +79,14 @@ vendor/                   离线依赖：xlsx.full.min.js、pdfjs、tesseract（
 ## 七、已知坑与待办
 
 1. **`vendor/ocr-models/` 未入库**（`.gitignore` 排除）。git clone 后 OCR 直接不可用，需要补齐 5 个 ONNX：`ch_PP-OCRv5_det_mobile/server.onnx`、`ch_PP-OCRv5_rec_mobile/server.onnx`、`ch_ppocr_mobile_v2.0_cls_mobile.onnx`。缺哪个由 `/api/health` 的 `missing_models` 报出来。
-2. 手写增强曾试过「读光专用手写模型」（`5e62b6a`），随后被 `9c4189c` 整体回退。回退原因在仓库里没有记录；如果还想往这个方向走，先看这两个提交的 diff，并重新评估识别质量与耗时的取舍。
-3. `vendor/tesseract`、`vendor/tessdata` 是早期 OCR 方案的遗留资源，当前代码已不引用，可清理（确认无引用后再删）。
-4. 侧边栏还有两个「更多工具」占位按钮（`disabled`），新增工具时替换其中之一，并同步 `02 / 04` 这个计数。
-5. `ToolHub.exe` / `ToolHub/` / `build/` / `dist/` 均不入库，打包用 PyInstaller（`--noconsole`，把 `vendor/ocr-models` 一起打进去）。
+   - 补法：从 ModelScope 的 `RapidAI/RapidOCR` 仓库取，路径 `onnx/PP-OCRv5/det/`、`onnx/PP-OCRv5/rec/`。
+   - **cls 必须用 `onnx/PP-OCRv4/cls/ch_ppocr_mobile_v2.0_cls_mobile.onnx`**：PP-OCRv5 目录下已换成 LCNet 版，文件名与 `ocr_engine.py` 顶部的常量对不上。
+   - 参考大小：det_mobile 4.8MB、rec_mobile 16.6MB、det_server 88.1MB、rec_server 84.6MB、cls 0.6MB。大小不符就是没下全，用这个对账。
+2. **`onnxruntime` 必须锁 1.19.2**。在 i7-8750H + Python 3.12 上，1.22 报 `ImportError: DLL load failed ... 动态链接库(DLL)初始化例程失败`，1.31 直接 access violation 崩进程（连 `import onnxruntime` 都过不去）。装 `rapidocr` 时若把它顺带升级，整条 OCR 链路就废了，表现为「OCR 运行环境未就绪」或进程瞬间退出。恢复：`python -m pip install --no-deps --force-reinstall onnxruntime==1.19.2`。
+3. 手写增强曾试过「读光专用手写模型」（`5e62b6a`），随后被 `9c4189c` 整体回退。回退原因在仓库里没有记录；如果还想往这个方向走，先看这两个提交的 diff，并重新评估识别质量与耗时的取舍。
+4. `vendor/tesseract`、`vendor/tessdata` 是早期 OCR 方案的遗留资源，当前代码已不引用，可清理（确认无引用后再删）。
+5. 侧边栏还有两个「更多工具」占位按钮（`disabled`），新增工具时替换其中之一，并同步 `02 / 04` 这个计数。
+6. `ToolHub.exe` / `ToolHub/` / `build/` / `dist/` 均不入库，打包用 PyInstaller（`--noconsole`，把 `vendor/ocr-models` 一起打进去）。
 
 ## 八、运行与验证
 
