@@ -1,0 +1,99 @@
+# 工具仓 TOOLHUB · 项目上下文与开发规则
+
+> 用途：本文件是项目的长期上下文。每次新会话开始前先读这里，不必再追问项目背景。
+> 维护原则：架构、约定、坑发生变化时同步更新本文件；一次性调试过程不要写进来。
+
+## 一、项目定位
+
+纯本地离线运行的「工具集合」桌面应用：一个静态页面 + 可选的 Python 本地服务，用 Edge/Chrome 的 `--app` 窗口模式打开，视觉与交互按桌面软件设计。
+
+两条不可让步的产品底线：
+
+1. **完全离线**：不引入 CDN，不发起外部网络请求，第三方库一律放 `vendor/` 本地引用。
+2. **数据不出本机**：所有文件解析、OCR 推理都在本地完成，界面上明确写「数据不上传」。
+
+## 二、技术栈与硬约束
+
+- 前端：原生 HTML / CSS / JavaScript，**无框架、无构建、无 npm**。JS 用 IIFE + ES5 风格写法（`var`、`function`），新增模块沿用这个风格。
+- 本地服务：Python 3 标准库 `http.server`（`ThreadingTCPServer`），只绑定 `127.0.0.1` 的随机端口，暴露 `/api/health` 与 `/api/ocr`。
+- OCR 引擎：RapidOCR + ONNX Runtime，模型为 PaddleOCR PP-OCRv5 系列，随程序离线分发。
+- 界面文案全部中文；代码注释中文，只写「为什么」，不复述代码。
+
+## 三、目录结构
+
+```
+index.html                单页入口：侧边栏工具导航 + 两个工具视图（idcard / ocr）
+launcher.py               桌面启动器：起本地服务 → 找 Edge/Chrome → --app 窗口打开
+ocr_engine.py             OcrEngine：按 mode 懒加载 RapidOCR 实例，返回 texts/scores/elapsed
+启动工具仓.bat            优先启动已打包的 ToolHub.exe，否则回落 python launcher.py
+manifest.webmanifest      PWA 清单
+assets/css/style.css      全部样式（深色科技风，bg-grid + bg-glow 背景层）
+assets/js/app.js          身份证校验工具：单号渲染、批量解析/检测列/校验/导出、视图切换
+assets/js/idcard.js       IDCard.validate 纯校验逻辑（无 DOM），挂到 window.IDCard
+assets/js/region-data.js  window.REGION_DATA = {p:省, c:市, a:区县}，国家统计局 2024 版
+assets/js/region-history.js window.REGION_HISTORY，GB2260 历史区划（来源 xihan123/gb2260，CC0）
+assets/js/ocr.js          OCR 工具全部交互：导入/PDF 拆分/框选/识别/校对/导出
+vendor/                   离线依赖：xlsx.full.min.js、pdfjs、tesseract（历史遗留）、ocr-models(未入库)
+```
+
+## 四、关键数据流
+
+**启动链**：`启动工具仓.bat` → `launcher.py` → 起服务 → `open_app_window()` 用独立 `BrowserProfile` 启动 `--app=http://127.0.0.1:<随机端口>/index.html`。启动前会先杀掉占用同一 profile 的旧窗口（否则 Edge 会把 URL 转交旧进程然后自身退出）。异常写 `%LOCALAPPDATA%\ToolHub\launcher.log`，地址写 `url.txt`。
+
+**工具切换**：`app.js` 的 `initTabs` 管视图显隐；`ocr.js` 暴露 `window.OCR.activate()`，首次进入 OCR 视图时才初始化。
+
+**OCR 链路**：`ocr.js` 用 `location.protocol` 判断是否跑在本地服务下；不是（直接双击 index.html）就显示「需要通过本地程序打开」提示。识别时 `canvas` 截取整图或框选区域 → `POST api/ocr`（base64，上限 60MB）→ `ocr_engine.recognize()`。PDF 用 pdf.js 逐页转 canvas 后按「图」处理，长边压到 3200px。
+
+**批量校验链路**：`app.js` 读 xlsx/xls/csv/txt → `detectDelimiter`/`parseDelimited`/SheetJS → `detectColumn()` 自动猜身份证列 → 逐行 `IDCard.validate(..., {includeRegion:false})` → 导出时用 `insertColumn()` 在**身份证号列右侧插入「身份证号校验结果」列**，每行填 `item.message`。xlsx 走 SheetJS（需同步处理 `!ref`/`!cols`/`!merges` 右移），csv/txt 走文本拼接。
+
+## 五、已实现功能（按提交脉络）
+
+| 提交 | 内容 |
+| --- | --- |
+| `817cb0c` | 平台骨架 + 身份证号校验（单号 + 批量） |
+| `b4ea5e4` | 新增 OCR 工具（当时用 tesseract.js），放大校验结果字号 |
+| `4eb0e07` | 桌面启动器 + 品牌图标，支持完全离线运行 |
+| `d05ce90` | OCR 换 PaddleOCR PP-OCRv5，支持 PDF 与手写增强 |
+| `5e62b6a` → `9c4189c` | 手写增强改读光专用手写模型，随后整体回退到 PP-OCRv5 方案 |
+| `aba3cce` | 身份证校验支持历史行政区划识别与历史区划展示 |
+
+## 六、必须遵守的实现约定
+
+**身份证校验（`idcard.js`）**
+- 校验码用 ISO 7064 MOD 11-2，权重表 `WEIGHTS`，尾码可为 `X`。
+- 兼容 15 位旧号，内部先升位为 18 位再校验，结果里 `isLegacy15` 标记并在界面注明「15 位升位」。
+- `resolveRegion(code)` 的兜底顺序固定为：区县精确匹配 → 历史区划 → 市级 → 省级。不要调换，否则历史区划的号码会被误判为「区县不存在」。
+- 历史区划条目结构：`REGION_HISTORY[code] = [省, 市, 区县, 起始年, 结束年, 新码]`；命中时 `historical=true`，新码能在现行 `REGION_DATA.a` 里查到就补 `newName`，界面上用 `#region-note` 提示「已撤销/更名」。
+- 同一城市的通用市名（`GENERIC_CITY`）不展示，避免出现「省 / 省辖市 / 区」这类冗余路径。
+
+**OCR（`ocr.js` / `ocr_engine.py`）**
+- 两种模式不可合并：`fast` = mobile 检测 + mobile 识别；`handwriting` = server 检测 + server 识别。改模型只改 `ocr_engine.py` 顶部的常量。
+- 引擎实例按 mode 缓存（`_engines`），并且推理全程持 `_lock`，不要去掉——RapidOCR 实例不是线程安全的。
+- `Global.text_score` 固定 0.45，调低会明显增加噪声行。
+- Word 导出是 HTML 伪装成 `.doc` 的 Blob，不引第三方 docx 库。
+
+**界面**
+- 校验结果区域的字号是用户特意要求放大的，不要为了「视觉平衡」调小。
+- 新增工具时，在侧边栏 `tool-nav` 增加 `button.tool-item[data-tool]`，在 `main` 里加一个 `.view` 区块，并把顶部面包屑与 `top-chip` 一起换掉。
+
+## 七、已知坑与待办
+
+1. **`vendor/ocr-models/` 未入库**（`.gitignore` 排除）。git clone 后 OCR 直接不可用，需要补齐 5 个 ONNX：`ch_PP-OCRv5_det_mobile/server.onnx`、`ch_PP-OCRv5_rec_mobile/server.onnx`、`ch_ppocr_mobile_v2.0_cls_mobile.onnx`。缺哪个由 `/api/health` 的 `missing_models` 报出来。
+2. 手写增强曾试过「读光专用手写模型」（`5e62b6a`），随后被 `9c4189c` 整体回退。回退原因在仓库里没有记录；如果还想往这个方向走，先看这两个提交的 diff，并重新评估识别质量与耗时的取舍。
+3. `vendor/tesseract`、`vendor/tessdata` 是早期 OCR 方案的遗留资源，当前代码已不引用，可清理（确认无引用后再删）。
+4. 侧边栏还有两个「更多工具」占位按钮（`disabled`），新增工具时替换其中之一，并同步 `02 / 04` 这个计数。
+5. `ToolHub.exe` / `ToolHub/` / `build/` / `dist/` 均不入库，打包用 PyInstaller（`--noconsole`，把 `vendor/ocr-models` 一起打进去）。
+
+## 八、运行与验证
+
+```powershell
+python launcher.py                    # 正常启动（自动开应用窗口）
+$env:TOOLHUB_NO_BROWSER=1; python launcher.py   # 只起服务，便于自动化测试
+```
+
+- 只想看 UI：直接双击 `index.html` 即可，身份证工具全功能可用；OCR 会提示必须走本地程序。
+- 改完 OCR 或校验逻辑，至少验证：`/api/health` 返回 `ok:true`、单号「有效号码」示例 `440305199005201233` 通过、批量导出文件里新列位置正确。
+
+## 九、提交规范
+
+`feat:` / `fix:` / `revert:` / `docs:` + 中文说明，一次提交只做一件事；对外行为变化写在标题里，方便后续追溯需求演进。
