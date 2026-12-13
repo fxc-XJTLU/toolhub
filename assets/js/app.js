@@ -117,6 +117,52 @@
     });
   })();
 
+  /* ---------------- 界面偏好：主题 / 侧边栏 ---------------- */
+  (function initTheme() {
+    var root = document.documentElement;
+    var btn = $('#theme-toggle');
+    var label = $('#theme-label');
+    var meta = document.querySelector('meta[name="theme-color"]');
+    var KEY = 'toolhub-theme';
+
+    function apply(theme) {
+      root.setAttribute('data-theme', theme);
+      if (label) label.textContent = theme === 'light' ? '浅色' : '深色';
+      if (meta) meta.setAttribute('content', theme === 'light' ? '#eef2f8' : '#070d18');
+      if (btn) btn.setAttribute('aria-label', theme === 'light' ? '当前浅色主题，点击切换为深色' : '当前深色主题，点击切换为浅色');
+    }
+
+    // 初始值由 head 里的内联脚本写入，这里只负责同步文案与后续切换
+    apply(root.getAttribute('data-theme') === 'light' ? 'light' : 'dark');
+    if (!btn) return;
+
+    btn.addEventListener('click', function () {
+      var next = root.getAttribute('data-theme') === 'light' ? 'dark' : 'light';
+      try { localStorage.setItem(KEY, next); } catch (e) {}
+      apply(next);
+    });
+  })();
+
+  (function initSidebar() {
+    var root = document.documentElement;
+    var btn = $('#side-toggle');
+    var KEY = 'toolhub-sidebar';
+
+    function apply(collapsed) {
+      root.setAttribute('data-sidebar', collapsed ? 'collapsed' : 'open');
+      if (btn) btn.setAttribute('aria-label', collapsed ? '展开侧边栏' : '收起侧边栏');
+    }
+
+    apply(root.getAttribute('data-sidebar') === 'collapsed');
+    if (!btn) return;
+
+    btn.addEventListener('click', function () {
+      var next = root.getAttribute('data-sidebar') !== 'collapsed';
+      try { localStorage.setItem(KEY, next ? 'collapsed' : 'open'); } catch (e) {}
+      apply(next);
+    });
+  })();
+
   /* ============================================================
    * 单号校验
    * ============================================================ */

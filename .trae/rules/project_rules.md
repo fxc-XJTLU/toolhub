@@ -89,6 +89,9 @@ vendor/                   离线依赖：xlsx.full.min.js、pdfjs、tesseract（
 **界面**
 - 校验结果区域的字号是用户特意要求放大的，不要为了「视觉平衡」调小。
 - 新增工具时，在侧边栏 `tool-nav` 增加 `button.tool-item[data-tool]`，在 `main` 里加一个 `.view` 区块，并把顶部面包屑与 `top-chip` 一起换掉。
+- 主题由 `<html data-theme="dark|light">` 控制，配色令牌集中在 `style.css` 顶部的 `:root` 与 `html[data-theme="light"]`；新增颜色一律先加令牌，不要在规则里写死深色值，否则浅色主题会露出深色块。用户的选择存在 `localStorage` 的 `toolhub-theme` / `toolhub-sidebar`，由 `index.html` `<head>` 的内联脚本在首帧前写入，避免闪烁。
+- 侧边栏收起由 `<html data-sidebar="collapsed">` 控制（`.side-toggle` 按钮触发），收起后宽度 84px、只留图标，同时把 `.view` 的 `max-width` 从 1080 放到 1320；小屏（≤720px）不做收起。
+- 字号整体比初版放大了约一级（见 `style.css` 末尾「排版：整体放大字号与字重」段落），后续新增模块请沿用该段里的字号基准，不要退回 9–11px 的小字。
 
 ## 七、已知坑与待办
 
