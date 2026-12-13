@@ -38,13 +38,8 @@
     rows: [],
     seq: 0,
     cleaned: false,
-    lastClean: null,
-    tab: 'peers',
-    monthYear: '',
-    topMetric: 'count',
-    topGrain: 'year',
-    topPeriod: '',
-    ready: false
+    ready: false,
+    dim: { year: '', month: '', period: 'all' }
   };
 
   var grids = {};
@@ -104,11 +99,6 @@
   function fmtDate(d) {
     if (!d) return '—';
     return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate());
-  }
-
-  function fmtPercent(part, total) {
-    if (!total) return '0%';
-    return (part / total * 100).toFixed(1) + '%';
   }
 
   /* ---------------- CSV 解析 ---------------- */
@@ -263,11 +253,9 @@
     state.headers = headers;
     state.rows = rows;
     state.cleaned = false;
-    state.lastClean = null;
     state.phone = phoneFromName(file.name) || owner;
     state.owner = '';
-    state.monthYear = '';
-    state.topPeriod = '';
+    state.dim = { year: '', month: '', period: 'all' };
 
     $('#cdr-owner').value = '';
     $('#cdr-phone-chip').textContent = state.phone || '未识别号码';
@@ -280,7 +268,7 @@
     $('#cdr-clean-result').classList.add('hidden');
     $('#cdr-clean-hint').textContent = '清洗前请先确认数据已正确导入';
 
-    resetCharts();
+    buildDimSelects();
     renderAll();
     toast('已导入 ' + rows.length + ' 条话单记录');
     setTimeout(function () {
@@ -289,16 +277,36 @@
     }, 60);
   }
 
-  /* ---------------- 数据视图 ---------------- */
+  /* ---------------- 数据过滤 ---------------- */
   function cleanedRows() {
     return state.rows.filter(function (r) { return !r.removed; });
   }
 
-  function nightRows() {
+  function isNight(row) {
+    var h = row.start.getHours();
+    return h >= DAY_END || h < DAY_START;
+  }
+
+  function dimRows() {
+    var dim = state.dim;
     return cleanedRows().filter(function (r) {
-      var h = r.start.getHours();
-      return h >= DAY_END || h < DAY_START;
+      if (dim.year && String(r.start.getFullYear()) !== dim.year) return false;
+      if (dim.month && (r.start.getMonth() + 1) !== Number(dim.month)) return false;
+      if (dim.period === 'night' && !isNight(r)) return false;
+      return true;
     });
+  }
+
+  function dimLabel() {
+    var dim = state.dim;
+    var parts = [];
+    if (dim.period === 'night') parts.push('夜间');
+    if (dim.year) {
+      parts.push(dim.month ? dim.year + ' 年 ' + Number(dim.month) + ' 月' : dim.year + ' 年');
+    } else {
+      parts.push('全部记录');
+    }
+    return parts.join(' · ');
   }
 
   /* ---------------- 表格组件 ---------------- */
@@ -430,27 +438,6 @@
     ];
   }
 
-  function peerColumns() {
-    return [
-      { key: 'peer', title: '对方号码', text: function (x) { return x.peer; }, sortValue: function (x) { return x.peer; } },
-      { key: 'count', title: '通话次数', text: function (x) { return x.count + ' 次'; }, sortValue: function (x) { return x.count; } },
-      { key: 'dur', title: '通话时长', text: function (x) { return fmtDuration(x.dur); }, sortValue: function (x) { return x.dur; } },
-      { key: 'avg', title: '平均时长', text: function (x) { return fmtDurationShort(x.avg); }, sortValue: function (x) { return x.avg; } },
-      { key: 'first', title: '首次通话', cls: 'cdr-dim', text: function (x) { return fmtDate(x.first); }, sortValue: function (x) { return x.first.getTime(); } },
-      { key: 'last', title: '最近通话', cls: 'cdr-dim', text: function (x) { return fmtDate(x.last); }, sortValue: function (x) { return x.last.getTime(); } }
-    ];
-  }
-
-  function periodColumns(label) {
-    return [
-      { key: 'key', title: label, text: function (x) { return x.key; }, sortValue: function (x) { return x.key; } },
-      { key: 'count', title: '通话次数', text: function (x) { return x.count + ' 次'; }, sortValue: function (x) { return x.count; } },
-      { key: 'dur', title: '通话时长', text: function (x) { return fmtDuration(x.dur); }, sortValue: function (x) { return x.dur; } },
-      { key: 'avg', title: '平均时长', text: function (x) { return x.count ? fmtDurationShort(x.avg) : '—'; }, sortValue: function (x) { return x.avg; } },
-      { key: 'peers', title: '对方号码数', text: function (x) { return x.peerCount + ' 个'; }, sortValue: function (x) { return x.peerCount; } }
-    ];
-  }
-
   function cleanColumns() {
     return [
       { key: 'rowNo', title: '#', cls: 'rowno', text: function (r) { return String(r.rowNo); }, sortValue: function (r) { return r.rowNo; } },
@@ -470,115 +457,17 @@
       var key = r.peer || '未知号码';
       var item = map[key];
       if (!item) {
-        item = map[key] = { peer: key, count: 0, dur: 0, first: r.start, last: r.start };
+        item = map[key] = { peer: key, count: 0, dur: 0 };
         order.push(key);
       }
       item.count += 1;
       item.dur += r.dur;
-      if (r.start < item.first) item.first = r.start;
-      if (r.start > item.last) item.last = r.start;
     });
     return order.map(function (key) {
       var item = map[key];
       item.avg = item.count ? item.dur / item.count : 0;
       return item;
     });
-  }
-
-  function ymSeries() {
-    var map = {};
-    var rows = cleanedRows();
-    var minKey = '';
-    var maxKey = '';
-    rows.forEach(function (r) {
-      var key = r.start.getFullYear() + '-' + pad2(r.start.getMonth() + 1);
-      var item = map[key];
-      if (!item) { item = map[key] = { key: key, count: 0, dur: 0, peers: {} }; }
-      item.count += 1;
-      item.dur += r.dur;
-      item.peers[r.peer || '未知号码'] = 1;
-      if (!minKey || key < minKey) minKey = key;
-      if (!maxKey || key > maxKey) maxKey = key;
-    });
-    if (!minKey) return [];
-
-    var out = [];
-    var year = Number(minKey.slice(0, 4));
-    var month = Number(minKey.slice(5, 7));
-    var endYear = Number(maxKey.slice(0, 4));
-    var endMonth = Number(maxKey.slice(5, 7));
-    while (year < endYear || (year === endYear && month <= endMonth)) {
-      var key = year + '-' + pad2(month);
-      var item = map[key];
-      out.push({
-        key: key,
-        count: item ? item.count : 0,
-        dur: item ? item.dur : 0,
-        peerCount: item ? Object.keys(item.peers).length : 0,
-        avg: item && item.count ? item.dur / item.count : 0
-      });
-      month += 1;
-      if (month > 12) { month = 1; year += 1; }
-    }
-    return out;
-  }
-
-  function yearMonthMap() {
-    var map = {};
-    ymSeries().forEach(function (x) { map[x.key] = x; });
-    return map;
-  }
-
-  function availableYears() {
-    var seen = {};
-    var out = [];
-    cleanedRows().forEach(function (r) {
-      var y = String(r.start.getFullYear());
-      if (!seen[y]) { seen[y] = 1; out.push(y); }
-    });
-    out.sort();
-    return out;
-  }
-
-  function monthSlots(year) {
-    var map = yearMonthMap();
-    var out = [];
-    for (var m = 1; m <= 12; m++) {
-      var key = year + '-' + pad2(m);
-      var item = map[key];
-      out.push({
-        key: key,
-        month: m,
-        count: item ? item.count : 0,
-        dur: item ? item.dur : 0,
-        peerCount: item ? item.peerCount : 0,
-        avg: item ? item.avg : 0
-      });
-    }
-    return out;
-  }
-
-  function topPeers(metric, period, grain) {
-    var rows = cleanedRows().filter(function (r) {
-      if (!period) return true;
-      var key = grain === 'month'
-        ? r.start.getFullYear() + '-' + pad2(r.start.getMonth() + 1)
-        : String(r.start.getFullYear());
-      return key === period;
-    });
-    var list = aggregateByPeer(rows);
-    list.sort(function (a, b) {
-      var va = metric === 'duration' ? a.dur : a.count;
-      var vb = metric === 'duration' ? b.dur : b.count;
-      if (vb !== va) return vb - va;
-      return b.dur - a.dur;
-    });
-    return list.slice(0, TOP_N);
-  }
-
-  function periodOptions(grain) {
-    if (grain === 'year') return availableYears();
-    return ymSeries().map(function (x) { return x.key; });
   }
 
   /* ---------------- 一键清洗 ---------------- */
@@ -627,7 +516,6 @@
     });
 
     state.cleaned = true;
-    state.lastClean = { zero: zero, dup: dup, removed: removed };
 
     var remain = cleanedRows().length;
     var summary = $('#cdr-clean-summary');
@@ -648,7 +536,7 @@
     }
 
     $('#cdr-clean-hint').textContent = '已清洗 · 当前有效记录 ' + remain + ' 条';
-    resetCharts();
+    buildDimSelects();
     renderAll();
     toast('清洗完成，剩余 ' + remain + ' 条有效记录');
   }
@@ -661,12 +549,6 @@
   }
 
   /* ---------------- 图表 ---------------- */
-  function chartBox(box) {
-    box.innerHTML = '';
-    box.classList.remove('hidden');
-    return box;
-  }
-
   function renderBars(box, title, items, opts) {
     opts = opts || {};
     box.appendChild(el('div', 'cdr-chart-title', title));
@@ -691,230 +573,99 @@
     box.appendChild(wrap);
   }
 
-  // 固定宽度柱状图：value 为 0 的月份留空，不会把其它柱子拉宽
-  function renderColumns(box, title, items, opts) {
-    opts = opts || {};
-    box.appendChild(el('div', 'cdr-chart-title', title));
-    if (!items.length) {
-      box.appendChild(el('div', 'cdr-empty-hint', '暂无数据'));
-      return;
-    }
-    var max = 0;
-    items.forEach(function (it) { if (it.value > max) max = it.value; });
-    var wrap = el('div', 'cdr-columns');
-    items.forEach(function (it) {
-      var col = el('div', 'cdr-col');
-      var hasValue = it.value > 0;
-      col.appendChild(el('span', 'cdr-col-value', hasValue ? it.text : ''));
-      var bar = el('div', 'cdr-col-bar' + (opts.alt ? ' alt' : ''));
-      bar.style.height = hasValue ? Math.max(3, it.value / max * 132) + 'px' : '0px';
-      col.appendChild(bar);
-      col.appendChild(el('span', 'cdr-col-label', it.label));
-      wrap.appendChild(col);
-    });
-    box.appendChild(wrap);
-  }
-
-  function resetCharts() {
-    ['#cdr-peer-chart-box', '#cdr-ym-chart-box', '#cdr-month-chart-box',
-      '#cdr-top-chart-box', '#cdr-night-chart-box'].forEach(function (sel) {
-      var box = $(sel);
-      if (box) { box.innerHTML = ''; box.classList.add('hidden'); }
-    });
-  }
-
-  function drawPeerChart() {
-    var box = chartBox($('#cdr-peer-chart-box'));
-    var all = aggregateByPeer(cleanedRows());
+  function renderDimCharts(rows) {
+    var box = $('#cdr-dim-chart-box');
+    box.innerHTML = '';
+    var label = dimLabel();
+    var all = aggregateByPeer(rows);
     var byCount = all.slice().sort(function (a, b) {
       return b.count - a.count || b.dur - a.dur;
     }).slice(0, TOP_N);
     var byDur = all.slice().sort(function (a, b) {
       return b.dur - a.dur || b.count - a.count;
     }).slice(0, TOP_N);
-    renderBars(box, 'TOP ' + TOP_N + ' · 通话次数', byCount.map(function (x) {
+
+    renderBars(box, label + ' · 通话次数 TOP ' + TOP_N, byCount.map(function (x) {
       return { label: x.peer, value: x.count, text: x.count + ' 次' };
     }));
-    renderBars(box, 'TOP ' + TOP_N + ' · 通话时长', byDur.map(function (x) {
-      return { label: x.peer, value: x.dur, text: fmtDurationShort(x.dur) };
-    }), { alt: true });
-  }
-
-  function drawYmChart() {
-    var box = chartBox($('#cdr-ym-chart-box'));
-    var list = ymSeries();
-    renderColumns(box, '各年月通话次数', list.map(function (x) {
-      return { label: x.key, value: x.count, text: String(x.count) };
-    }));
-    renderColumns(box, '各年月通话时长（分钟）', list.map(function (x) {
-      return { label: x.key, value: Math.round(x.dur / 60), text: String(Math.round(x.dur / 60)) };
-    }), { alt: true });
-  }
-
-  function drawMonthChart() {
-    var box = chartBox($('#cdr-month-chart-box'));
-    var year = $('#cdr-month-year').value || state.monthYear;
-    var list = monthSlots(year);
-    renderColumns(box, year + ' 年 · 月度通话次数', list.map(function (x) {
-      return { label: x.month + '月', value: x.count, text: String(x.count) };
-    }));
-    renderColumns(box, year + ' 年 · 月度通话时长（分钟）', list.map(function (x) {
-      return { label: x.month + '月', value: Math.round(x.dur / 60), text: String(Math.round(x.dur / 60)) };
-    }), { alt: true });
-  }
-
-  function drawTopChart() {
-    var box = chartBox($('#cdr-top-chart-box'));
-    var list = grids.top.rows;
-    var byDuration = state.topMetric === 'duration';
-    var title = state.topPeriod + (state.topGrain === 'year' ? ' 年' : '') + ' · TOP ' + TOP_N;
-    renderBars(box, title, list.map(function (x) {
-      return {
-        label: x.peer,
-        value: byDuration ? x.dur : x.count,
-        text: byDuration ? fmtDurationShort(x.dur) : x.count + ' 次'
-      };
-    }), { alt: byDuration });
-  }
-
-  function drawNightChart() {
-    var box = chartBox($('#cdr-night-chart-box'));
-    var all = aggregateByPeer(nightRows());
-    var byCount = all.slice().sort(function (a, b) {
-      return b.count - a.count || b.dur - a.dur;
-    }).slice(0, TOP_N);
-    var byDur = all.slice().sort(function (a, b) {
-      return b.dur - a.dur || b.count - a.count;
-    }).slice(0, TOP_N);
-    renderBars(box, '夜间 TOP ' + TOP_N + ' · 通话次数', byCount.map(function (x) {
-      return { label: x.peer, value: x.count, text: x.count + ' 次' };
-    }));
-    renderBars(box, '夜间 TOP ' + TOP_N + ' · 通话时长', byDur.map(function (x) {
+    renderBars(box, label + ' · 通话时长 TOP ' + TOP_N, byDur.map(function (x) {
       return { label: x.peer, value: x.dur, text: fmtDurationShort(x.dur) };
     }), { alt: true });
   }
 
   /* ---------------- 渲染 ---------------- */
-  function renderOverview() {
+  function buildDimSelects() {
     var rows = cleanedRows();
+    var years = [];
+    var seen = {};
+    rows.forEach(function (r) {
+      var y = String(r.start.getFullYear());
+      if (!seen[y]) { seen[y] = 1; years.push(y); }
+    });
+    years.sort();
+
+    var yearSel = $('#cdr-dim-year');
+    yearSel.innerHTML = '';
+    var allOpt = el('option', '', '全部年份');
+    allOpt.value = '';
+    yearSel.appendChild(allOpt);
+    years.forEach(function (y) {
+      var opt = el('option', '', y + ' 年');
+      opt.value = y;
+      yearSel.appendChild(opt);
+    });
+    if (years.indexOf(state.dim.year) === -1) state.dim.year = '';
+    yearSel.value = state.dim.year;
+
+    var monthSel = $('#cdr-dim-month');
+    monthSel.innerHTML = '';
+    var monthAll = el('option', '', '全部月份');
+    monthAll.value = '';
+    monthSel.appendChild(monthAll);
+    for (var m = 1; m <= 12; m++) {
+      var mo = el('option', '', m + ' 月');
+      mo.value = String(m);
+      monthSel.appendChild(mo);
+    }
+    if (!state.dim.year) state.dim.month = '';
+    monthSel.value = state.dim.month;
+    monthSel.disabled = !state.dim.year;
+
+    $$('#cdr-dim-period button').forEach(function (btn) {
+      btn.classList.toggle('active', btn.getAttribute('data-period') === state.dim.period);
+    });
+  }
+
+  function renderDim() {
+    var rows = dimRows();
+
     var totalDur = 0;
+    var nightCount = 0;
+    var nightDur = 0;
     var peers = {};
-    var night = 0;
     rows.forEach(function (r) {
       totalDur += r.dur;
       peers[r.peer || '未知号码'] = 1;
-      var h = r.start.getHours();
-      if (h >= DAY_END || h < DAY_START) night += 1;
+      if (isNight(r)) { nightCount += 1; nightDur += r.dur; }
     });
-    $('#cdr-ov-count').textContent = String(rows.length);
-    $('#cdr-ov-dur').textContent = String(Math.round(totalDur / 60));
-    $('#cdr-ov-peers').textContent = String(Object.keys(peers).length);
-    $('#cdr-ov-night').textContent = String(night);
-  }
 
-  function renderDetail() {
-    grids.detail.rows = cleanedRows();
+    $('#cdr-dim-count').textContent = String(rows.length);
+    $('#cdr-dim-dur').textContent = String(Math.round(totalDur / 60));
+    $('#cdr-dim-avg').textContent = String(rows.length ? Math.round(totalDur / rows.length) : 0);
+    $('#cdr-dim-peers').textContent = String(Object.keys(peers).length);
+    $('#cdr-dim-night').textContent = String(nightCount);
+    $('#cdr-dim-night-dur').textContent = String(Math.round(nightDur / 60));
+
+    renderDimCharts(rows);
+
+    grids.detail.rows = rows;
+    grids.detail.page = 1;
     grids.detail.render();
-    $('#cdr-detail-hint').textContent = state.cleaned
-      ? '已清洗 · 共 ' + grids.detail.rows.length + ' 条'
-      : '尚未清洗 · 共 ' + grids.detail.rows.length + ' 条';
-  }
-
-  function renderPeer() {
-    grids.peer.rows = aggregateByPeer(cleanedRows());
-    grids.peer.render();
-    $('#cdr-peer-hint').textContent = '共 ' + grids.peer.rows.length + ' 个对方号码';
-  }
-
-  function renderYm() {
-    grids.ym.rows = ymSeries();
-    grids.ym.render();
-  }
-
-  function renderMonth() {
-    var years = availableYears();
-    var select = $('#cdr-month-year');
-    if (select.getAttribute('data-years') !== years.join(',')) {
-      select.innerHTML = '';
-      years.forEach(function (y) {
-        var opt = el('option', '', y + ' 年');
-        opt.value = y;
-        select.appendChild(opt);
-      });
-      select.setAttribute('data-years', years.join(','));
-      if (years.indexOf(state.monthYear) === -1) {
-        state.monthYear = years.length ? years[years.length - 1] : '';
-      }
-      select.value = state.monthYear;
-    }
-    var year = select.value || state.monthYear;
-    state.monthYear = year;
-    grids.month.rows = year ? monthSlots(year) : [];
-    grids.month.render();
-  }
-
-  function renderTop() {
-    var grain = state.topGrain;
-    var periods = periodOptions(grain);
-    var select = $('#cdr-top-period');
-    if (select.getAttribute('data-periods') !== periods.join(',')) {
-      select.innerHTML = '';
-      periods.forEach(function (p) {
-        var opt = el('option', '', grain === 'month' ? p : p + ' 年');
-        opt.value = p;
-        select.appendChild(opt);
-      });
-      select.setAttribute('data-periods', periods.join(','));
-      if (periods.indexOf(state.topPeriod) === -1) {
-        state.topPeriod = periods.length ? periods[periods.length - 1] : '';
-      }
-      select.value = state.topPeriod;
-    }
-    state.topPeriod = select.value || '';
-    grids.top.rows = topPeers(state.topMetric, state.topPeriod, grain);
-    grids.top.page = 1;
-    grids.top.render();
-  }
-
-  function renderNight() {
-    var rows = nightRows();
-    var totalDur = 0;
-    var peers = {};
-    rows.forEach(function (r) {
-      totalDur += r.dur;
-      peers[r.peer || '未知号码'] = 1;
-    });
-    $('#cdr-night-summary').textContent = '夜间通话 ' + rows.length + ' 次 · ' +
-      fmtDuration(totalDur) + ' · ' + Object.keys(peers).length + ' 个对方号码';
-
-    grids.nightPeer.rows = aggregateByPeer(rows);
-    grids.nightPeer.render();
-    grids.nightRec.rows = rows;
-    grids.nightRec.render();
-    $('#cdr-night-hint').textContent = '共 ' + rows.length + ' 条夜间记录';
+    $('#cdr-detail-hint').textContent = dimLabel() + ' · ' + rows.length + ' 条';
   }
 
   function renderAll() {
-    renderOverview();
-    renderDetail();
-    renderPeer();
-    renderYm();
-    renderMonth();
-    renderTop();
-    renderNight();
-  }
-
-  function switchTab(tab) {
-    state.tab = tab;
-    $$('#cdr-tabs button').forEach(function (btn) {
-      var on = btn.getAttribute('data-cdr-tab') === tab;
-      btn.classList.toggle('active', on);
-      btn.setAttribute('aria-selected', on ? 'true' : 'false');
-    });
-    ['peers', 'ym', 'month', 'top', 'night'].forEach(function (key) {
-      var panel = $('#cdr-tab-' + key);
-      if (panel) panel.classList.toggle('hidden', key !== tab);
-    });
+    renderDim();
   }
 
   /* ---------------- 事件绑定 ---------------- */
@@ -965,60 +716,34 @@
     $('#cdr-clean-run').addEventListener('click', runClean);
   }
 
-  function bindDetail() {
+  function bindDim() {
+    $('#cdr-dim-year').addEventListener('change', function () {
+      state.dim.year = this.value;
+      if (!this.value) state.dim.month = '';
+      buildDimSelects();
+      renderDim();
+    });
+
+    $('#cdr-dim-month').addEventListener('change', function () {
+      state.dim.month = this.value;
+      renderDim();
+    });
+
+    $$('#cdr-dim-period button').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        state.dim.period = btn.getAttribute('data-period');
+        $$('#cdr-dim-period button').forEach(function (b) {
+          b.classList.toggle('active', b === btn);
+        });
+        renderDim();
+      });
+    });
+
     $('#cdr-detail-filter').addEventListener('input', function () {
       grids.detail.filter = this.value.trim();
       grids.detail.page = 1;
       grids.detail.render();
     });
-  }
-
-  function bindStats() {
-    $$('#cdr-tabs button').forEach(function (btn) {
-      btn.addEventListener('click', function () {
-        switchTab(btn.getAttribute('data-cdr-tab'));
-      });
-    });
-
-    $('#cdr-peer-chart').addEventListener('click', drawPeerChart);
-    $('#cdr-ym-chart').addEventListener('click', drawYmChart);
-
-    $('#cdr-month-year').addEventListener('change', function () {
-      state.monthYear = this.value;
-      renderMonth();
-      if (!$('#cdr-month-chart-box').classList.contains('hidden')) drawMonthChart();
-    });
-    $('#cdr-month-chart').addEventListener('click', drawMonthChart);
-
-    $('#cdr-top-metric').addEventListener('change', function () {
-      state.topMetric = this.value;
-      renderTop();
-      if (!$('#cdr-top-chart-box').classList.contains('hidden')) drawTopChart();
-    });
-    $('#cdr-top-grain').addEventListener('change', function () {
-      state.topGrain = this.value;
-      state.topPeriod = '';
-      $('#cdr-top-period').setAttribute('data-periods', '');
-      renderTop();
-      if (!$('#cdr-top-chart-box').classList.contains('hidden')) drawTopChart();
-    });
-    $('#cdr-top-period').addEventListener('change', function () {
-      state.topPeriod = this.value;
-      renderTop();
-      if (!$('#cdr-top-chart-box').classList.contains('hidden')) drawTopChart();
-    });
-    $('#cdr-top-chart').addEventListener('click', drawTopChart);
-
-    $('#cdr-night-filter').addEventListener('input', function () {
-      var value = this.value.trim();
-      grids.nightPeer.filter = value;
-      grids.nightRec.filter = value;
-      grids.nightPeer.page = 1;
-      grids.nightRec.page = 1;
-      grids.nightPeer.render();
-      grids.nightRec.render();
-    });
-    $('#cdr-night-chart').addEventListener('click', drawNightChart);
   }
 
   function buildGrids() {
@@ -1034,49 +759,6 @@
       columns: recordColumns(),
       sort: { key: 'start', dir: 'desc' }
     });
-    grids.peer = createGrid({
-      table: $('#cdr-peer-table'),
-      pager: $('#cdr-peer-pager'),
-      columns: peerColumns(),
-      sort: { key: 'count', dir: 'desc' }
-    });
-    grids.ym = createGrid({
-      table: $('#cdr-ym-table'),
-      pager: null,
-      columns: periodColumns('年月'),
-      sort: { key: 'key', dir: 'asc' }
-    });
-    grids.month = createGrid({
-      table: $('#cdr-month-table'),
-      pager: null,
-      columns: periodColumns('月份').map(function (col) {
-        if (col.key === 'key') {
-          return {
-            key: 'month', title: '月份', text: function (x) { return x.month + ' 月'; },
-            sortValue: function (x) { return x.month; }
-          };
-        }
-        return col;
-      }),
-      sort: { key: 'month', dir: 'asc' }
-    });
-    grids.top = createGrid({
-      table: $('#cdr-top-table'),
-      pager: null,
-      columns: peerColumns().slice(1)
-    });
-    grids.nightPeer = createGrid({
-      table: $('#cdr-night-peer-table'),
-      pager: $('#cdr-night-peer-pager'),
-      columns: peerColumns(),
-      sort: { key: 'count', dir: 'desc' }
-    });
-    grids.nightRec = createGrid({
-      table: $('#cdr-night-table'),
-      pager: $('#cdr-night-pager'),
-      columns: recordColumns(),
-      sort: { key: 'start', dir: 'desc' }
-    });
   }
 
   function activate() {
@@ -1085,9 +767,7 @@
     buildGrids();
     bindImport();
     bindClean();
-    bindDetail();
-    bindStats();
-    switchTab('peers');
+    bindDim();
   }
 
   window.CallLog = { activate: activate };

@@ -476,148 +476,70 @@
           </div>
         </div>
 
-        <!-- 03 数据明细 -->
+        <!-- 03 数据明细 + 统计 -->
         <div class="panel" id="cdr-detail-panel">
           <div class="panel-head">
             <div>
-              <h2>数据明细</h2>
-              <p class="panel-hint">展示清洗后的全部记录，可筛选对方号码、点击列头切换升序/降序</p>
+              <h2>数据明细与统计</h2>
+              <p class="panel-hint">选择年份、月份或夜间查看该维度下的明细，上方统计与 Top 20 可视化会同步更新</p>
             </div>
             <span class="panel-index">03</span>
           </div>
 
           <div class="cdr-ctrl-row">
             <div class="detect-field">
-              <label for="cdr-detail-filter">筛选对方号码</label>
+              <label for="cdr-dim-year">年份</label>
+              <select id="cdr-dim-year"></select>
+            </div>
+            <div class="detect-field">
+              <label for="cdr-dim-month">月份</label>
+              <select id="cdr-dim-month"></select>
+            </div>
+            <div class="ocr-mode-field">
+              <span class="ocr-mode-label">时段</span>
+              <div class="ocr-mode" id="cdr-dim-period" role="group" aria-label="时段">
+                <button type="button" class="active" data-period="all">全部时段</button>
+                <button type="button" data-period="night">夜间</button>
+              </div>
+            </div>
+            <div class="detect-field">
+              <label for="cdr-detail-filter">筛选明细（对方号码）</label>
               <input id="cdr-detail-filter" type="text" placeholder="输入号码片段，留空显示全部">
             </div>
-            <span class="cdr-hint" id="cdr-detail-hint"></span>
           </div>
 
-          <div class="table-scroll cdr-table-tall"><table id="cdr-detail-table"></table></div>
-          <div class="cdr-pager" id="cdr-detail-pager"></div>
-        </div>
-
-        <!-- 04 通话统计 -->
-        <div class="panel" id="cdr-stats-panel">
-          <div class="panel-head">
-            <div>
-              <h2>通话统计</h2>
-              <p class="panel-hint">基于清洗后的数据统计，表格列头可点击排序</p>
-            </div>
-            <span class="panel-index">04</span>
-          </div>
-
-          <div class="stats cdr-stats" id="cdr-overview">
+          <div class="stats cdr-stats cdr-stats-6" id="cdr-dim-stats">
             <div class="stat">
               <span class="stat-label">通话次数</span>
-              <div class="stat-value"><strong id="cdr-ov-count">0</strong><small>次</small></div>
+              <div class="stat-value"><strong id="cdr-dim-count">0</strong><small>次</small></div>
             </div>
             <div class="stat">
               <span class="stat-label">通话总时长</span>
-              <div class="stat-value"><strong id="cdr-ov-dur">0</strong><small>分钟</small></div>
+              <div class="stat-value"><strong id="cdr-dim-dur">0</strong><small>分钟</small></div>
+            </div>
+            <div class="stat">
+              <span class="stat-label">平均时长</span>
+              <div class="stat-value"><strong id="cdr-dim-avg">0</strong><small>秒</small></div>
             </div>
             <div class="stat">
               <span class="stat-label">对方号码</span>
-              <div class="stat-value"><strong id="cdr-ov-peers">0</strong><small>个</small></div>
+              <div class="stat-value"><strong id="cdr-dim-peers">0</strong><small>个</small></div>
             </div>
             <div class="stat">
               <span class="stat-label">夜间通话</span>
-              <div class="stat-value"><strong id="cdr-ov-night">0</strong><small>次</small></div>
+              <div class="stat-value"><strong id="cdr-dim-night">0</strong><small>次</small></div>
+            </div>
+            <div class="stat">
+              <span class="stat-label">夜间时长</span>
+              <div class="stat-value"><strong id="cdr-dim-night-dur">0</strong><small>分钟</small></div>
             </div>
           </div>
 
-          <div class="cdr-toolbar">
-            <div class="cdr-tabs" id="cdr-tabs" role="tablist" aria-label="统计视图">
-              <button class="active" type="button" role="tab" data-cdr-tab="peers">对方号码</button>
-              <button type="button" role="tab" data-cdr-tab="ym">年月统计</button>
-              <button type="button" role="tab" data-cdr-tab="month">月度统计</button>
-              <button type="button" role="tab" data-cdr-tab="top">Top 20</button>
-              <button type="button" role="tab" data-cdr-tab="night">夜间通话</button>
-            </div>
-          </div>
+          <div class="cdr-chart" id="cdr-dim-chart-box"></div>
 
-          <div class="cdr-tab-panel" id="cdr-tab-peers">
-            <div class="cdr-ctrl-row">
-              <button id="cdr-peer-chart" class="btn btn-ghost" type="button">绘制图表</button>
-              <span class="cdr-hint" id="cdr-peer-hint"></span>
-            </div>
-            <div class="cdr-chart hidden" id="cdr-peer-chart-box"></div>
-            <div class="table-scroll cdr-table-tall"><table id="cdr-peer-table"></table></div>
-            <div class="cdr-pager" id="cdr-peer-pager"></div>
-          </div>
-
-          <div class="cdr-tab-panel hidden" id="cdr-tab-ym">
-            <div class="cdr-ctrl-row">
-              <button id="cdr-ym-chart" class="btn btn-ghost" type="button">绘制图表</button>
-              <span class="cdr-hint">按年份 + 月份连续统计，缺失月份留空</span>
-            </div>
-            <div class="cdr-chart hidden" id="cdr-ym-chart-box"></div>
-            <div class="table-scroll"><table id="cdr-ym-table"></table></div>
-          </div>
-
-          <div class="cdr-tab-panel hidden" id="cdr-tab-month">
-            <div class="cdr-ctrl-row">
-              <div class="detect-field">
-                <label for="cdr-month-year">年份</label>
-                <select id="cdr-month-year"></select>
-              </div>
-              <button id="cdr-month-chart" class="btn btn-ghost" type="button">绘制图表</button>
-              <span class="cdr-hint">固定 12 个月，柱宽固定，没有数据的月份留空</span>
-            </div>
-            <div class="cdr-chart hidden" id="cdr-month-chart-box"></div>
-            <div class="table-scroll"><table id="cdr-month-table"></table></div>
-          </div>
-
-          <div class="cdr-tab-panel hidden" id="cdr-tab-top">
-            <div class="cdr-ctrl-row">
-              <div class="detect-field">
-                <label for="cdr-top-metric">排行维度</label>
-                <select id="cdr-top-metric">
-                  <option value="count">通话次数</option>
-                  <option value="duration">通话时长</option>
-                </select>
-              </div>
-              <div class="detect-field">
-                <label for="cdr-top-grain">统计粒度</label>
-                <select id="cdr-top-grain">
-                  <option value="year">年度</option>
-                  <option value="month">月度</option>
-                </select>
-              </div>
-              <div class="detect-field">
-                <label for="cdr-top-period">统计期间</label>
-                <select id="cdr-top-period"></select>
-              </div>
-              <button id="cdr-top-chart" class="btn btn-ghost" type="button">绘制图表</button>
-            </div>
-            <div class="cdr-chart hidden" id="cdr-top-chart-box"></div>
-            <div class="table-scroll cdr-table-tall"><table id="cdr-top-table"></table></div>
-          </div>
-
-          <div class="cdr-tab-panel hidden" id="cdr-tab-night">
-            <div class="cdr-ctrl-row">
-              <button id="cdr-night-chart" class="btn btn-ghost" type="button">按对方号码绘制图表</button>
-              <span class="cdr-hint" id="cdr-night-summary"></span>
-            </div>
-            <div class="cdr-chart hidden" id="cdr-night-chart-box"></div>
-
-            <div class="cdr-ctrl-row">
-              <div class="detect-field">
-                <label for="cdr-night-filter">筛选对方号码</label>
-                <input id="cdr-night-filter" type="text" placeholder="输入号码片段，留空显示全部">
-              </div>
-              <span class="cdr-hint" id="cdr-night-hint"></span>
-            </div>
-
-            <div class="cdr-sub-title">按对方号码统计 <span>NIGHT PEERS</span></div>
-            <div class="table-scroll"><table id="cdr-night-peer-table"></table></div>
-            <div class="cdr-pager" id="cdr-night-peer-pager"></div>
-
-            <div class="cdr-sub-title">夜间通话记录 <span>NIGHT RECORDS</span></div>
-            <div class="table-scroll cdr-table-tall"><table id="cdr-night-table"></table></div>
-            <div class="cdr-pager" id="cdr-night-pager"></div>
-          </div>
+          <div class="cdr-sub-title">明细记录 <span>DETAIL</span><em id="cdr-detail-hint"></em></div>
+          <div class="table-scroll cdr-table-tall"><table id="cdr-detail-table"></table></div>
+          <div class="cdr-pager" id="cdr-detail-pager"></div>
         </div>
       </div>
 

@@ -1446,6 +1446,17 @@ td.rowno, th.rowno {
 
 /* ============ 话单分析 ============ */
 .cdr-stats { grid-template-columns: repeat(4, 1fr); }
+.cdr-stats-6 { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+.cdr-stats-6 .stat-value { flex-wrap: nowrap; }
+.cdr-stats-6 .stat-value strong { font-size: 20px; }
+.cdr-stats-6 .stat-value small { font-size: 10px; white-space: nowrap; }
+.cdr-sub-title em {
+  margin-left: 10px;
+  font-style: normal;
+  font-family: var(--mono);
+  font-size: 10.5px;
+  color: var(--muted);
+}
 
 .cdr-toolbar {
   display: flex;
