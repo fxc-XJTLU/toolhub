@@ -309,6 +309,22 @@
     return parts.join(' · ');
   }
 
+  // 明细筛选框里的号码片段：统计卡与折线趋势图跟着它走，TOP 排行仍看整个维度
+  function peerNeedle() {
+    return (grids.detail && grids.detail.filter ? grids.detail.filter : '').trim().toLowerCase();
+  }
+
+  function matchPeer(row) {
+    var needle = peerNeedle();
+    if (!needle) return true;
+    return String(row.peer || '').toLowerCase().indexOf(needle) !== -1;
+  }
+
+  function focusLabel() {
+    var needle = peerNeedle();
+    return needle ? dimLabel() + ' · 对方 ' + needle : dimLabel();
+  }
+
   /* ---------------- 表格组件 ---------------- */
   function createGrid(config) {
     var grid = {
@@ -739,14 +755,15 @@
     box.appendChild(wrap);
   }
 
-  function renderDimCharts(rows) {
+  function renderDimCharts(rows, focusRows) {
     var box = $('#cdr-dim-chart-box');
     box.innerHTML = '';
     var label = dimLabel();
 
-    var series = daySeries(rows);
-    renderTrendChart(box, label + ' · 通话次数趋势', series, function (p) { return p.count; });
-    renderTrendChart(box, label + ' · 通话时长趋势（分钟）', series, function (p) {
+    // 折线趋势按号码筛选后的数据绘制，口径与上方统计卡一致
+    var series = daySeries(focusRows);
+    renderTrendChart(box, focusLabel() + ' · 通话次数趋势', series, function (p) { return p.count; });
+    renderTrendChart(box, focusLabel() + ' · 通话时长趋势（分钟）', series, function (p) {
       return Math.round(p.dur / 60);
     }, { alt: true });
 
@@ -826,30 +843,32 @@
 
   function renderDim() {
     var rows = dimRows();
+    // 统计卡与折线图只统计当前筛选的号码；明细表与 TOP 排行仍用整个维度
+    var focusRows = rows.filter(matchPeer);
 
     var totalDur = 0;
     var nightCount = 0;
     var nightDur = 0;
     var peers = {};
-    rows.forEach(function (r) {
+    focusRows.forEach(function (r) {
       totalDur += r.dur;
       peers[r.peer || '未知号码'] = 1;
       if (isNight(r)) { nightCount += 1; nightDur += r.dur; }
     });
 
-    $('#cdr-dim-count').textContent = String(rows.length);
+    $('#cdr-dim-count').textContent = String(focusRows.length);
     $('#cdr-dim-dur').textContent = String(Math.round(totalDur / 60));
-    $('#cdr-dim-avg').textContent = String(rows.length ? Math.round(totalDur / rows.length) : 0);
+    $('#cdr-dim-avg').textContent = String(focusRows.length ? Math.round(totalDur / focusRows.length) : 0);
     $('#cdr-dim-peers').textContent = String(Object.keys(peers).length);
     $('#cdr-dim-night').textContent = String(nightCount);
     $('#cdr-dim-night-dur').textContent = String(Math.round(nightDur / 60));
 
-    renderDimCharts(rows);
+    renderDimCharts(rows, focusRows);
 
     grids.detail.rows = rows;
     grids.detail.page = 1;
     grids.detail.render();
-    $('#cdr-detail-hint').textContent = dimLabel() + ' · ' + rows.length + ' 条';
+    $('#cdr-detail-hint').textContent = focusLabel() + ' · ' + focusRows.length + ' 条';
   }
 
   function renderAll() {
@@ -930,7 +949,8 @@
     $('#cdr-detail-filter').addEventListener('input', function () {
       grids.detail.filter = this.value.trim();
       grids.detail.page = 1;
-      grids.detail.render();
+      // 号码筛选同时改变统计卡与折线图的口径，这里整体重绘
+      renderDim();
     });
   }
 
