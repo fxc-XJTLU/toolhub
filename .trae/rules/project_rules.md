@@ -34,6 +34,8 @@ assets/js/region-data.js  window.REGION_DATA = {p:省, c:市, a:区县}，国家
 assets/js/region-history.js window.REGION_HISTORY，GB2260 历史区划（来源 xihan123/gb2260，CC0）
 assets/js/ocr.js          OCR 工具全部交互：导入/PDF 拆分/框选/识别/校对/导出
 assets/js/calllog.js      话单分析：HD(手机号码).csv 导入、去重、通话统计与自绘图表
+assets/js/cdr-geo.js      话单分析：全国区县中心点（离线反查基站地址，生成产物）
+assets/js/cdr-roads.js    话单分析：徐州道路名格网（离线反查“附近道路”，生成产物）
 sample data/              话单样本（HD(手机号码).csv），仅本地测试用
 vendor/                   离线依赖：xlsx.full.min.js、pdfjs、tesseract（历史遗留）、ocr-models(未入库)
 ```
@@ -85,6 +87,11 @@ vendor/                   离线依赖：xlsx.full.min.js、pdfjs、tesseract（
 - 一键清洗只展示一行汇总，不再展示「已删除记录明细」。
 - 夜间通话固定为 21:00–次日 09:00。
 - 图表全部用 DOM / CSS / SVG 自绘，**不要引入任何图表库**（离线约束）。
+- **位置分析（04 面板）**：数据源同样是清洗后的记录，只取经纬度有效的行（`0,0`、空值、越界坐标一律视为无位置）。站点按 **LAC + CI 归并**，缺 LAC/CI 时退回按坐标四位小数归并；面板自上而下为「维度筛选（年份/月份/时段/对方号码）→ 基站位置数统计卡 → 位置明细表」。只展示「基站位置数」一张卡，不再加别的统计卡。
+- 地址来源是 `assets/js/cdr-geo.js` 里的**全国区县中心点**（`window.CDR_GEO`，由 AreaCity-JsSpider-StatsGov 的 `ok_geo.csv` 离线抽取，条目格式 `省 市 区县|经度|纬度`），用最近中心点反查，精度到区县，**不是基站库真实地址**。该文件是生成产物，行政区划调整后需重新生成，不要手改。
+- **徐州范围**额外叠加 `assets/js/cdr-roads.js` 的道路名格网（`window.CDR_ROADS`，来源 OpenStreetMap 江苏省抽取、ODbL 许可，0.005° 约 500 米格网，格网内取出现最多的带名道路），地址显示为「省 市 区县 · XX路附近」；该文件只覆盖徐州及紧邻区域，其他地区仍只有区县。找不到道路时自动只显示区县，不要为此加兜底文案。
+- 界面文案必须写明「徐州范围精确到附近道路，其他地区到区县」，不要暗示这是基站库的门牌级定位。
+- 明细表的「基站地址」列紧跟在「基站经纬度」之后，与位置分析共用同一个反查函数（按坐标 3 位小数缓存，避免逐行全量扫描）。
 
 **界面**
 - 校验结果区域的字号是用户特意要求放大的，不要为了「视觉平衡」调小。

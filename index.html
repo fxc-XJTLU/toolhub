@@ -559,6 +559,50 @@
 
           <div class="cdr-chart" id="cdr-dim-chart-box"></div>
         </div>
+
+        <!-- 04 位置分析 -->
+        <div class="panel" id="cdr-loc-panel">
+          <div class="panel-head">
+            <div>
+              <h2>位置分析</h2>
+              <p class="panel-hint">按 LAC + CI 归并基站位置。地址离线反查：徐州范围精确到附近道路，其他地区到区县，全程不联网</p>
+            </div>
+            <span class="panel-index">04</span>
+          </div>
+
+          <div class="cdr-ctrl-row">
+            <div class="detect-field">
+              <label for="cdr-loc-year">年份</label>
+              <select id="cdr-loc-year"></select>
+            </div>
+            <div class="detect-field">
+              <label for="cdr-loc-month">月份</label>
+              <select id="cdr-loc-month"></select>
+            </div>
+            <div class="ocr-mode-field">
+              <span class="ocr-mode-label">时段</span>
+              <div class="ocr-mode" id="cdr-loc-period" role="group" aria-label="时段">
+                <button type="button" class="active" data-period="all">全部时段</button>
+                <button type="button" data-period="night">夜间</button>
+              </div>
+            </div>
+            <div class="detect-field">
+              <label for="cdr-loc-filter">筛选明细（对方号码）</label>
+              <input id="cdr-loc-filter" type="text" placeholder="输入号码片段，只看与某个号码通话时的位置">
+            </div>
+          </div>
+
+          <div class="stats" id="cdr-loc-stats">
+            <div class="stat">
+              <span class="stat-label">基站位置数</span>
+              <div class="stat-value"><strong id="cdr-loc-sites">0</strong><small>个</small></div>
+            </div>
+          </div>
+
+          <div class="cdr-sub-title">位置明细 <span>LOCATION</span><em id="cdr-loc-hint"></em></div>
+          <div class="table-scroll cdr-table-tall"><table id="cdr-loc-table"></table></div>
+          <div class="cdr-pager" id="cdr-loc-pager"></div>
+        </div>
       </div>
 
       <footer class="view-foot">
@@ -576,6 +620,8 @@
 <script src="assets/js/region-data.js"></script>
 <script src="assets/js/region-history.js"></script>
 <script src="assets/js/idcard.js"></script>
+<script src="assets/js/cdr-geo.js"></script>
+<script src="assets/js/cdr-roads.js"></script>
 <script src="assets/js/app.js"></script>
 <script src="assets/js/ocr.js"></script>
 <script src="assets/js/calllog.js"></script>

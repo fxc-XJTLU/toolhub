@@ -39,7 +39,9 @@
     seq: 0,
     cleaned: false,
     ready: false,
-    dim: { year: '', month: '', period: 'all' }
+    dim: { year: '', month: '', period: 'all' },
+    loc: { year: '', month: '', period: 'all' },
+    locFilter: ''
   };
 
   var grids = {};
@@ -256,8 +258,11 @@
     state.phone = phoneFromName(file.name) || owner;
     state.owner = '';
     state.dim = { year: '', month: '', period: 'all' };
+    state.loc = { year: '', month: '', period: 'all' };
+    state.locFilter = '';
 
     $('#cdr-owner').value = '';
+    $('#cdr-loc-filter').value = '';
     $('#cdr-phone-chip').textContent = state.phone || '未识别号码';
     $('#cdr-owner-name').textContent = '未命名机主';
     $('#cdr-file-meta').textContent = rows.length + ' 条记录 · ' + formatSize(file.size) +
@@ -269,6 +274,7 @@
     $('#cdr-clean-hint').textContent = '清洗前请先确认数据已正确导入';
 
     buildDimSelects();
+    buildLocSelects();
     renderAll();
     toast('已导入 ' + rows.length + ' 条话单记录');
     setTimeout(function () {
@@ -288,8 +294,11 @@
   }
 
   function dimRows() {
-    var dim = state.dim;
-    return cleanedRows().filter(function (r) {
+    return filterByDim(cleanedRows(), state.dim);
+  }
+
+  function filterByDim(rows, dim) {
+    return rows.filter(function (r) {
       if (dim.year && String(r.start.getFullYear()) !== dim.year) return false;
       if (dim.month && (r.start.getMonth() + 1) !== Number(dim.month)) return false;
       if (dim.period === 'night' && !isNight(r)) return false;
@@ -297,8 +306,7 @@
     });
   }
 
-  function dimLabel() {
-    var dim = state.dim;
+  function labelOf(dim, needle) {
     var parts = [];
     if (dim.period === 'night') parts.push('夜间');
     if (dim.year) {
@@ -306,7 +314,12 @@
     } else {
       parts.push('全部记录');
     }
+    if (needle) parts.push('对方 ' + needle);
     return parts.join(' · ');
+  }
+
+  function dimLabel() {
+    return labelOf(state.dim, '');
   }
 
   // 明细筛选框里的号码片段：统计卡与折线趋势图跟着它走，TOP 排行仍看整个维度
@@ -323,6 +336,81 @@
   function focusLabel() {
     var needle = peerNeedle();
     return needle ? dimLabel() + ' · 对方 ' + needle : dimLabel();
+  }
+
+  /* ---------------- 基站地址反查（离线） ---------------- */
+  var GEO = (function () {
+    var list = window.CDR_GEO || [];
+    var out = [];
+    for (var i = 0; i < list.length; i++) {
+      var p = String(list[i]).split('|');
+      if (p.length < 3) continue;
+      out.push({ addr: p[0], lng: Number(p[1]), lat: Number(p[2]) });
+    }
+    return out;
+  })();
+
+  var addrCache = {};
+
+  // 徐州范围的道路名格网（其余地区没有数据，只回落到区县）
+  var ROADS = (function () {
+    var raw = window.CDR_ROADS;
+    if (!raw || !raw.cells) return null;
+    var map = {};
+    var keys = Object.keys(raw.cells);
+    for (var i = 0; i < keys.length; i++) map[keys[i]] = raw.cells[keys[i]];
+    return { grid: raw.grid, names: raw.names, map: map };
+  })();
+
+  function roadNear(lat, lng) {
+    if (!ROADS) return '';
+    var g = ROADS.grid;
+    var cx = Math.floor(lng / g);
+    var cy = Math.floor(lat / g);
+    for (var r = 0; r <= 1; r++) {
+      for (var i = -r; i <= r; i++) {
+        for (var j = -r; j <= r; j++) {
+          if (r === 1 && Math.abs(i) !== 1 && Math.abs(j) !== 1) continue;
+          var hit = ROADS.map[(cx + i) + ',' + (cy + j)];
+          if (hit !== undefined) return ROADS.names[hit];
+        }
+      }
+    }
+    return '';
+  }
+
+  // 0,0 与明显越界的坐标视为无位置（话单里常见空值占位）
+  function coordOf(row) {
+    var lat = Number(row.lat);
+    var lng = Number(row.lng);
+    if (!isFinite(lat) || !isFinite(lng)) return null;
+    if (!row.lat || !row.lng) return null;
+    if (lat < 3 || lat > 54 || lng < 73 || lng > 136) return null;
+    return { lat: lat, lng: lng };
+  }
+
+  // 最近区县中心点；同一条 100 米内的坐标只算一次
+  function addressOf(lat, lng) {
+    var key = lat.toFixed(3) + ',' + lng.toFixed(3);
+    if (addrCache[key] !== undefined) return addrCache[key];
+    var best = '—';
+    var bestD = Infinity;
+    var k = Math.cos(lat * Math.PI / 180);
+    for (var i = 0; i < GEO.length; i++) {
+      var dx = (GEO[i].lng - lng) * k;
+      var dy = GEO[i].lat - lat;
+      var d = dx * dx + dy * dy;
+      if (d < bestD) { bestD = d; best = GEO[i].addr; }
+    }
+    var road = roadNear(lat, lng);
+    if (road && best !== '—') best += ' · ' + road + '附近';
+    addrCache[key] = best;
+    return best;
+  }
+
+  function addressOfRow(row) {
+    var c = coordOf(row);
+    return c ? addressOf(c.lat, c.lng) : '—';
   }
 
   /* ---------------- 表格组件 ---------------- */
@@ -450,6 +538,10 @@
           return v || '—';
         }
       },
+      {
+        key: 'addr', title: '基站地址',
+        text: function (r) { return addressOfRow(r); }
+      },
       { key: 'imei', title: 'IMEI', cls: 'cdr-dim', text: function (r) { return r.imei || '—'; } }
     ];
   }
@@ -473,6 +565,45 @@
       item.avg = item.count ? item.dur / item.count : 0;
       return item;
     });
+  }
+
+  /* ---------------- 位置聚合 ---------------- */
+  // 同一个 LAC + CI 视为一个基站位置；缺 LAC/CI 时退回按坐标归并
+  function aggregateBySite(rows) {
+    var map = {};
+    var order = [];
+    rows.forEach(function (r) {
+      var c = coordOf(r);
+      if (!c) return;
+      var key = (r.lac || '') + '|' + (r.ci || '');
+      if (!r.lac && !r.ci) key = 'c:' + c.lat.toFixed(4) + ',' + c.lng.toFixed(4);
+      var item = map[key];
+      if (!item) {
+        item = map[key] = { lac: r.lac, ci: r.ci, lat: c.lat, lng: c.lng, count: 0, dur: 0 };
+        order.push(key);
+      }
+      item.count += 1;
+      item.dur += r.dur;
+    });
+    return order.map(function (key) {
+      var it = map[key];
+      it.avg = it.count ? it.dur / it.count : 0;
+      it.addr = addressOf(it.lat, it.lng);
+      it.coords = it.lat + ', ' + it.lng;
+      return it;
+    });
+  }
+
+  function locationColumns() {
+    return [
+      { key: 'addr', title: '位置地址', text: function (r) { return r.addr; }, sortValue: function (r) { return r.addr; } },
+      { key: 'coords', title: '基站经纬度', cls: 'cdr-dim', text: function (r) { return r.coords; } },
+      { key: 'lac', title: 'LAC', text: function (r) { return r.lac || '—'; }, sortValue: function (r) { return r.lac || ''; } },
+      { key: 'ci', title: 'CI', text: function (r) { return r.ci || '—'; }, sortValue: function (r) { return r.ci || ''; } },
+      { key: 'count', title: '通话次数', text: function (r) { return r.count + ' 次'; }, sortValue: function (r) { return r.count; } },
+      { key: 'dur', title: '通话时长', text: function (r) { return fmtDurationShort(r.dur); }, sortValue: function (r) { return r.dur; } },
+      { key: 'avg', title: '平均时长', text: function (r) { return fmtDurationShort(r.avg); }, sortValue: function (r) { return r.avg; } }
+    ];
   }
 
   /* ---------------- 一键清洗 ---------------- */
@@ -538,6 +669,7 @@
 
     $('#cdr-clean-hint').textContent = '已清洗 · 当前有效记录 ' + remain + ' 条';
     buildDimSelects();
+    buildLocSelects();
     renderAll();
     toast('清洗完成，剩余 ' + remain + ' 条有效记录');
   }
@@ -785,11 +917,11 @@
 
   /* ---------------- 渲染 ---------------- */
   // 某年份下真正有数据的月份，避免出现全是空数据的月份选项
-  function monthsInYear(year) {
+  function monthsInYear(year, rows) {
     if (!year) return [];
     var seen = {};
     var out = [];
-    cleanedRows().forEach(function (r) {
+    rows.forEach(function (r) {
       if (String(r.start.getFullYear()) !== year) return;
       var m = r.start.getMonth() + 1;
       if (!seen[m]) { seen[m] = 1; out.push(m); }
@@ -798,47 +930,93 @@
     return out;
   }
 
-  function buildDimSelects() {
-    var rows = cleanedRows();
-    var years = [];
+  function yearsOf(rows) {
     var seen = {};
+    var out = [];
     rows.forEach(function (r) {
       var y = String(r.start.getFullYear());
-      if (!seen[y]) { seen[y] = 1; years.push(y); }
+      if (!seen[y]) { seen[y] = 1; out.push(y); }
     });
-    years.sort();
+    out.sort();
+    return out;
+  }
 
-    var yearSel = $('#cdr-dim-year');
+  function fillDimSelects(dim, rows, yearSel, monthSel) {
     yearSel.innerHTML = '';
     var allOpt = el('option', '', '全部年份');
     allOpt.value = '';
     yearSel.appendChild(allOpt);
+    var years = yearsOf(rows);
     years.forEach(function (y) {
       var opt = el('option', '', y + ' 年');
       opt.value = y;
       yearSel.appendChild(opt);
     });
-    if (years.indexOf(state.dim.year) === -1) state.dim.year = '';
-    yearSel.value = state.dim.year;
+    if (years.indexOf(dim.year) === -1) dim.year = '';
+    yearSel.value = dim.year;
 
-    var monthSel = $('#cdr-dim-month');
     monthSel.innerHTML = '';
     var monthAll = el('option', '', '全部月份');
     monthAll.value = '';
     monthSel.appendChild(monthAll);
-    var months = monthsInYear(state.dim.year);
+    var months = monthsInYear(dim.year, rows);
     months.forEach(function (m) {
       var mo = el('option', '', m + ' 月');
       mo.value = String(m);
       monthSel.appendChild(mo);
     });
-    if (!state.dim.year || months.indexOf(Number(state.dim.month)) === -1) state.dim.month = '';
-    monthSel.value = state.dim.month;
-    monthSel.disabled = !state.dim.year;
+    if (!dim.year || months.indexOf(Number(dim.month)) === -1) dim.month = '';
+    monthSel.value = dim.month;
+    monthSel.disabled = !dim.year;
+  }
 
-    $$('#cdr-dim-period button').forEach(function (btn) {
-      btn.classList.toggle('active', btn.getAttribute('data-period') === state.dim.period);
+  function syncPeriodButtons(selector, dim) {
+    $$(selector + ' button').forEach(function (btn) {
+      btn.classList.toggle('active', btn.getAttribute('data-period') === dim.period);
     });
+  }
+
+  function buildDimSelects() {
+    fillDimSelects(state.dim, cleanedRows(), $('#cdr-dim-year'), $('#cdr-dim-month'));
+    syncPeriodButtons('#cdr-dim-period', state.dim);
+  }
+
+  // 位置分析的年份/月份只列有坐标的记录，避免选到整月都无位置的月份
+  function buildLocSelects() {
+    fillDimSelects(state.loc, locSourceRows(), $('#cdr-loc-year'), $('#cdr-loc-month'));
+    syncPeriodButtons('#cdr-loc-period', state.loc);
+  }
+
+  function locSourceRows() {
+    return cleanedRows().filter(function (r) { return !!coordOf(r); });
+  }
+
+  function locNeedle() {
+    return (state.locFilter || '').trim().toLowerCase();
+  }
+
+  function locRows() {
+    var rows = filterByDim(locSourceRows(), state.loc);
+    var needle = locNeedle();
+    if (!needle) return rows;
+    return rows.filter(function (r) {
+      return String(r.peer || '').toLowerCase().indexOf(needle) !== -1;
+    });
+  }
+
+  function locLabel() {
+    return labelOf(state.loc, locNeedle());
+  }
+
+  function renderLoc() {
+    var rows = locRows();
+    var sites = aggregateBySite(rows);
+
+    $('#cdr-loc-sites').textContent = String(sites.length);
+    grids.loc.rows = sites;
+    grids.loc.page = 1;
+    grids.loc.render();
+    $('#cdr-loc-hint').textContent = locLabel() + ' · ' + sites.length + ' 个位置 / ' + rows.length + ' 条通话';
   }
 
   function renderDim() {
@@ -873,6 +1051,7 @@
 
   function renderAll() {
     renderDim();
+    renderLoc();
   }
 
   /* ---------------- 事件绑定 ---------------- */
@@ -952,6 +1131,33 @@
       // 号码筛选同时改变统计卡与折线图的口径，这里整体重绘
       renderDim();
     });
+
+    $('#cdr-loc-year').addEventListener('change', function () {
+      state.loc.year = this.value;
+      if (!this.value) state.loc.month = '';
+      buildLocSelects();
+      renderLoc();
+    });
+
+    $('#cdr-loc-month').addEventListener('change', function () {
+      state.loc.month = this.value;
+      renderLoc();
+    });
+
+    $$('#cdr-loc-period button').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        state.loc.period = btn.getAttribute('data-period');
+        $$('#cdr-loc-period button').forEach(function (b) {
+          b.classList.toggle('active', b === btn);
+        });
+        renderLoc();
+      });
+    });
+
+    $('#cdr-loc-filter').addEventListener('input', function () {
+      state.locFilter = this.value;
+      renderLoc();
+    });
   }
 
   function buildGrids() {
@@ -960,6 +1166,12 @@
       pager: $('#cdr-detail-pager'),
       columns: recordColumns(),
       sort: { key: 'start', dir: 'desc' }
+    });
+    grids.loc = createGrid({
+      table: $('#cdr-loc-table'),
+      pager: $('#cdr-loc-pager'),
+      columns: locationColumns(),
+      sort: { key: 'count', dir: 'desc' }
     });
   }
 
