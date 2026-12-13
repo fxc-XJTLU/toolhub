@@ -438,17 +438,6 @@
     ];
   }
 
-  function cleanColumns() {
-    return [
-      { key: 'rowNo', title: '#', cls: 'rowno', text: function (r) { return String(r.rowNo); }, sortValue: function (r) { return r.rowNo; } },
-      { key: 'peer', title: '对方号码', text: function (r) { return r.peer || '—'; } },
-      { key: 'dur', title: '通话时长', text: function (r) { return fmtDurationShort(r.dur); }, sortValue: function (r) { return r.dur; } },
-      { key: 'start', title: '开始时间', text: function (r) { return r.startText; }, sortValue: function (r) { return r.start.getTime(); } },
-      { key: 'event', title: '事件类型', text: function (r) { return r.event || '—'; } },
-      { key: 'reason', title: '删除原因', cls: 'cdr-dim', text: function (r) { return r.reason; } }
-    ];
-  }
-
   /* ---------------- 聚合 ---------------- */
   function aggregateByPeer(rows) {
     var map = {};
@@ -529,10 +518,6 @@
         '重复记录 <span class="hl">' + dup + '</span> 条，' +
         '剩余 <span class="hl">' + remain + '</span> 条有效通话，后续统计均以此为准。';
       $('#cdr-clean-result').classList.remove('hidden');
-      grids.clean.rows = removed;
-      grids.clean.page = 1;
-      grids.clean.render();
-      $('#cdr-clean-count-note').textContent = '共 ' + removed.length + ' 条';
     }
 
     $('#cdr-clean-hint').textContent = '已清洗 · 当前有效记录 ' + remain + ' 条';
@@ -549,6 +534,187 @@
   }
 
   /* ---------------- 图表 ---------------- */
+  var SVG_NS = 'http://www.w3.org/2000/svg';
+
+  function svgEl(tag, attrs) {
+    var node = document.createElementNS(SVG_NS, tag);
+    if (attrs) {
+      Object.keys(attrs).forEach(function (key) { node.setAttribute(key, attrs[key]); });
+    }
+    return node;
+  }
+
+  // Catmull-Rom 转三次贝塞尔，得到平滑曲线；控制点做纵向裁剪避免峰值冲出绘图区
+  function smoothPath(points, minY, maxY) {
+    if (!points.length) return '';
+    if (points.length === 1) return 'M ' + points[0].x + ' ' + points[0].y;
+    var clamp = function (v) {
+      if (minY === undefined || maxY === undefined) return v;
+      return Math.max(minY, Math.min(maxY, v));
+    };
+    var d = 'M ' + points[0].x + ' ' + points[0].y;
+    for (var i = 0; i < points.length - 1; i++) {
+      var p0 = points[i - 1] || points[i];
+      var p1 = points[i];
+      var p2 = points[i + 1];
+      var p3 = points[i + 2] || p2;
+      var c1x = p1.x + (p2.x - p0.x) / 6;
+      var c1y = clamp(p1.y + (p2.y - p0.y) / 6);
+      var c2x = p2.x - (p3.x - p1.x) / 6;
+      var c2y = clamp(p2.y - (p3.y - p1.y) / 6);
+      d += ' C ' + c1x + ' ' + c1y + ', ' + c2x + ' ' + c2y + ', ' + p2.x + ' ' + p2.y;
+    }
+    return d;
+  }
+
+  // 按天聚合，并补齐中间没有通话的日期，保证时间轴均匀
+  function daySeries(rows) {
+    var map = {};
+    rows.forEach(function (r) {
+      var key = r.start.getFullYear() + '-' + pad2(r.start.getMonth() + 1) + '-' + pad2(r.start.getDate());
+      var item = map[key];
+      if (!item) {
+        item = map[key] = {
+          key: key,
+          date: new Date(r.start.getFullYear(), r.start.getMonth(), r.start.getDate()),
+          count: 0,
+          dur: 0
+        };
+      }
+      item.count += 1;
+      item.dur += r.dur;
+    });
+
+    var keys = Object.keys(map).sort();
+    if (!keys.length) return [];
+
+    var out = [];
+    var cursor = new Date(map[keys[0]].date.getTime());
+    var end = map[keys[keys.length - 1]].date;
+    var guard = 0;
+    while (cursor <= end && guard < 4000) {
+      var key = cursor.getFullYear() + '-' + pad2(cursor.getMonth() + 1) + '-' + pad2(cursor.getDate());
+      out.push(map[key] || { key: key, date: new Date(cursor.getTime()), count: 0, dur: 0 });
+      cursor.setDate(cursor.getDate() + 1);
+      guard += 1;
+    }
+    return out;
+  }
+
+  function renderTrendChart(box, title, series, getValue, opts) {
+    opts = opts || {};
+    box.appendChild(el('div', 'cdr-chart-title', title));
+    if (!series.length) {
+      box.appendChild(el('div', 'cdr-empty-hint', '暂无数据'));
+      return;
+    }
+
+    var wrap = el('div', 'cdr-line-wrap');
+    box.appendChild(wrap);
+
+    var width = Math.max(560, (box.clientWidth || 760) - 40);
+    var height = 200;
+    var pad = { l: 44, r: 16, t: 14, b: 28 };
+    var innerW = width - pad.l - pad.r;
+    var innerH = height - pad.t - pad.b;
+    var n = series.length;
+
+    var max = 0;
+    series.forEach(function (p) {
+      var v = getValue(p);
+      if (v > max) max = v;
+    });
+    if (max <= 0) max = 1;
+
+    var stepX = n > 1 ? innerW / (n - 1) : 0;
+    var xOf = function (i) { return pad.l + (n > 1 ? i * stepX : innerW / 2); };
+    var yOf = function (v) { return pad.t + innerH - (v / max) * innerH; };
+
+    var svg = svgEl('svg', {
+      viewBox: '0 0 ' + width + ' ' + height,
+      width: '100%',
+      height: String(height),
+      preserveAspectRatio: 'none',
+      'class': 'cdr-line-svg'
+    });
+
+    var g, gy;
+    for (g = 0; g <= 4; g++) {
+      gy = pad.t + innerH * g / 4;
+      svg.appendChild(svgEl('line', {
+        x1: pad.l, y1: gy, x2: width - pad.r, y2: gy, 'class': 'cdr-grid'
+      }));
+      var yText = svgEl('text', { x: pad.l - 8, y: gy + 3, 'class': 'cdr-axis', 'text-anchor': 'end' });
+      yText.textContent = String(Math.round(max - max * g / 4));
+      svg.appendChild(yText);
+    }
+
+    var points = series.map(function (p, i) { return { x: xOf(i), y: yOf(getValue(p)) }; });
+    var baseY = pad.t + innerH;
+    var path = smoothPath(points, pad.t, baseY);
+
+    svg.appendChild(svgEl('path', {
+      d: path + ' L ' + xOf(n - 1) + ' ' + baseY + ' L ' + xOf(0) + ' ' + baseY + ' Z',
+      'class': 'cdr-line-area' + (opts.alt ? ' alt' : '')
+    }));
+    svg.appendChild(svgEl('path', { d: path, 'class': 'cdr-line' + (opts.alt ? ' alt' : '') }));
+
+    var tickCount = Math.min(6, n);
+    for (g = 0; g < tickCount; g++) {
+      var idx = tickCount === 1 ? 0 : Math.round(g * (n - 1) / (tickCount - 1));
+      var labelText = svgEl('text', {
+        x: xOf(idx), y: height - 8, 'class': 'cdr-axis', 'text-anchor': 'middle'
+      });
+      labelText.textContent = n > 62
+        ? (series[idx].date.getFullYear() + '-' + pad2(series[idx].date.getMonth() + 1))
+        : (pad2(series[idx].date.getMonth() + 1) + '-' + pad2(series[idx].date.getDate()));
+      svg.appendChild(labelText);
+    }
+
+    var guide = svgEl('line', { x1: 0, y1: pad.t, x2: 0, y2: baseY, 'class': 'cdr-guide' });
+    guide.style.display = 'none';
+    var dot = svgEl('circle', { cx: 0, cy: 0, r: 4.5, 'class': 'cdr-dot' + (opts.alt ? ' alt' : '') });
+    dot.style.display = 'none';
+    svg.appendChild(guide);
+    svg.appendChild(dot);
+
+    var hit = svgEl('rect', { x: pad.l, y: pad.t, width: innerW, height: innerH, fill: 'transparent' });
+    svg.appendChild(hit);
+    wrap.appendChild(svg);
+
+    var tip = el('div', 'cdr-tip hidden');
+    wrap.appendChild(tip);
+
+    hit.addEventListener('mousemove', function (e) {
+      var rect = svg.getBoundingClientRect();
+      var mx = (e.clientX - rect.left) * (width / rect.width);
+      var index = stepX > 0 ? Math.round((mx - pad.l) / stepX) : 0;
+      if (index < 0) index = 0;
+      if (index > n - 1) index = n - 1;
+
+      var point = points[index];
+      var item = series[index];
+      guide.setAttribute('x1', point.x);
+      guide.setAttribute('x2', point.x);
+      guide.style.display = '';
+      dot.setAttribute('cx', point.x);
+      dot.setAttribute('cy', point.y);
+      dot.style.display = '';
+
+      tip.textContent = fmtDate(item.date) + ' · ' + item.count + ' 次 · ' + fmtDuration(item.dur);
+      var ratio = rect.width / width;
+      tip.style.left = (point.x * ratio) + 'px';
+      tip.style.top = point.y + 'px';
+      tip.classList.remove('hidden');
+    });
+
+    hit.addEventListener('mouseleave', function () {
+      guide.style.display = 'none';
+      dot.style.display = 'none';
+      tip.classList.add('hidden');
+    });
+  }
+
   function renderBars(box, title, items, opts) {
     opts = opts || {};
     box.appendChild(el('div', 'cdr-chart-title', title));
@@ -577,6 +743,13 @@
     var box = $('#cdr-dim-chart-box');
     box.innerHTML = '';
     var label = dimLabel();
+
+    var series = daySeries(rows);
+    renderTrendChart(box, label + ' · 通话次数趋势', series, function (p) { return p.count; });
+    renderTrendChart(box, label + ' · 通话时长趋势（分钟）', series, function (p) {
+      return Math.round(p.dur / 60);
+    }, { alt: true });
+
     var all = aggregateByPeer(rows);
     var byCount = all.slice().sort(function (a, b) {
       return b.count - a.count || b.dur - a.dur;
@@ -594,6 +767,20 @@
   }
 
   /* ---------------- 渲染 ---------------- */
+  // 某年份下真正有数据的月份，避免出现全是空数据的月份选项
+  function monthsInYear(year) {
+    if (!year) return [];
+    var seen = {};
+    var out = [];
+    cleanedRows().forEach(function (r) {
+      if (String(r.start.getFullYear()) !== year) return;
+      var m = r.start.getMonth() + 1;
+      if (!seen[m]) { seen[m] = 1; out.push(m); }
+    });
+    out.sort(function (a, b) { return a - b; });
+    return out;
+  }
+
   function buildDimSelects() {
     var rows = cleanedRows();
     var years = [];
@@ -622,12 +809,13 @@
     var monthAll = el('option', '', '全部月份');
     monthAll.value = '';
     monthSel.appendChild(monthAll);
-    for (var m = 1; m <= 12; m++) {
+    var months = monthsInYear(state.dim.year);
+    months.forEach(function (m) {
       var mo = el('option', '', m + ' 月');
       mo.value = String(m);
       monthSel.appendChild(mo);
-    }
-    if (!state.dim.year) state.dim.month = '';
+    });
+    if (!state.dim.year || months.indexOf(Number(state.dim.month)) === -1) state.dim.month = '';
     monthSel.value = state.dim.month;
     monthSel.disabled = !state.dim.year;
 
@@ -747,12 +935,6 @@
   }
 
   function buildGrids() {
-    grids.clean = createGrid({
-      table: $('#cdr-clean-table'),
-      pager: $('#cdr-clean-pager'),
-      columns: cleanColumns(),
-      sort: { key: 'rowNo', dir: 'asc' }
-    });
     grids.detail = createGrid({
       table: $('#cdr-detail-table'),
       pager: $('#cdr-detail-pager'),

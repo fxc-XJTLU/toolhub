@@ -1446,7 +1446,7 @@ td.rowno, th.rowno {
 
 /* ============ 话单分析 ============ */
 .cdr-stats { grid-template-columns: repeat(4, 1fr); }
-.cdr-stats-6 { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+.cdr-stats-6 { grid-template-columns: repeat(auto-fit, minmax(132px, 1fr)); }
 .cdr-stats-6 .stat-value { flex-wrap: nowrap; }
 .cdr-stats-6 .stat-value strong { font-size: 20px; }
 .cdr-stats-6 .stat-value small { font-size: 10px; white-space: nowrap; }
@@ -1680,6 +1680,34 @@ td.rowno, th.rowno {
 
 th.sortable { cursor: pointer; user-select: none; white-space: nowrap; }
 th.sortable:hover { color: var(--accent); }
+
+/* 折线趋势图 */
+.cdr-line-wrap { position: relative; margin-bottom: 26px; }
+.cdr-line-svg { display: block; width: 100%; }
+.cdr-grid { stroke: rgba(148, 163, 184, 0.12); stroke-width: 1; }
+.cdr-axis { fill: var(--muted); font-family: var(--mono); font-size: 9px; }
+.cdr-line { fill: none; stroke: var(--accent); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.cdr-line.alt { stroke: var(--accent-2); }
+.cdr-line-area { fill: rgba(45, 212, 191, 0.13); stroke: none; }
+.cdr-line-area.alt { fill: rgba(56, 189, 248, 0.12); }
+.cdr-guide { stroke: rgba(148, 163, 184, 0.5); stroke-width: 1; stroke-dasharray: 3 3; }
+.cdr-dot { fill: var(--accent); stroke: #04121a; stroke-width: 2; }
+.cdr-dot.alt { fill: var(--accent-2); }
+.cdr-tip {
+  position: absolute;
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: rgba(4, 9, 17, 0.94);
+  border: 1px solid rgba(45, 212, 191, 0.32);
+  color: var(--text-2);
+  font-family: var(--mono);
+  font-size: 10.5px;
+  white-space: nowrap;
+  pointer-events: none;
+  transform: translate(-50%, -135%);
+  z-index: 6;
+}
+.cdr-tip.hidden { display: none; }
 
 .cdr-sub-title {
   margin: 22px 0 12px;
